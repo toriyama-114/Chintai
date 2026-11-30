@@ -17,7 +17,8 @@ $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c ""{0}" run fetch > fetch.log 2>&1"' -f $npm) -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -Daily -At '07:00'
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+# A full fetch of every page can take around an hour, so allow up to three.
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 3)
 $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
 
 Register-ScheduledTask -TaskName 'Futaribeya-Fetch' -Action $action -Trigger $trigger -Settings $settings -Principal $principal `

@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compactDataset } from './compact.mjs';
 import { encryptJson, newKey } from './crypto.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,7 +43,7 @@ export async function publishData({ log = (msg) => console.log(`[publish] ${msg}
   if (!existsSync(DATA_PATH)) throw new Error('物件データがありません。先に npm run fetch を実行してください。');
   const dataset = JSON.parse(await readFile(DATA_PATH, 'utf8'));
   const key = await loadKey(log);
-  const encrypted = encryptJson(dataset, key);
+  const encrypted = encryptJson(compactDataset(dataset), key);
   const remote = git(ROOT, 'remote', 'get-url', 'origin');
 
   const tmp = await mkdtemp(join(tmpdir(), 'room-data-'));

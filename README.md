@@ -34,9 +34,9 @@ npm start        # 起動する。データが古ければ裏で取得し直す�
 | `walkMax` / `areaMin` / `areaMax` / `ageMax` | 駅徒歩（分）・専有面積（㎡）・築年数 |
 | `types` | 建物種別（`"mansion"` `"apartment"` `"house"`） |
 | `features` | 必須のこだわり条件。`bt`=バス・トイレ別、`f2`=2階以上、`sink`=独立洗面台、`al`=オートロック、`pet`=ペット相談可 など（一覧は [scripts/suumo/codes.mjs](scripts/suumo/codes.mjs)） |
-| `maxPagesPerArea` | エリアごとに取得するページ数の上限（1 ページ = 建物 50 件） |
+| `maxPagesPerArea` | エリアごとに取得するページ数の上限（1 ページ = 建物 50 件）。`null` なら最後のページまで取得する |
 
-件数が多いエリアは上限で打ち切られるので、条件を絞るほど取りこぼしが減ります。
+1 ページごとに 3 秒以上の間隔を空けるので、エリアや件数が多いと時間がかかります（東京 23 区を上の例に近い条件で全件取ると 1 時間前後）。取得だけ行ってアップロードしないときは `npm run fetch -- --no-publish`。
 
 ### 毎日更新する
 

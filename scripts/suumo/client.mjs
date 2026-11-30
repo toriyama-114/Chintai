@@ -52,7 +52,7 @@ export function isAllowed(rules, pathWithQuery) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createClient({ delayMs = 3000, log = () => {} } = {}) {
+export function createClient({ delayMs = 3000, retryDelayMs = 15000, log = () => {} } = {}) {
   let rules = null;
   let last = 0;
   let queue = Promise.resolve();
@@ -81,10 +81,24 @@ export function createClient({ delayMs = 3000, log = () => {} } = {}) {
     return raw(path);
   }
 
+  // 通信エラーや一時的なサーバーエラーは、間を空けて 2 回までやり直す（拒否された場合はやり直さない）
+  async function getWithRetry(path) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await get(path);
+      } catch (err) {
+        if (err instanceof BlockedError || /robots\.txt/.test(err?.message ?? '') || attempt >= 2) throw err;
+        const waitMs = retryDelayMs * (attempt + 1);
+        log(`取得に失敗しました（${err?.message ?? err}）。${Math.round(waitMs / 1000)} 秒後にやり直します。`);
+        await sleep(waitMs);
+      }
+    }
+  }
+
   // 同時に複数の依頼が来ても 1 件ずつ順番に処理する
   return {
     get(path) {
-      const run = queue.then(() => get(path));
+      const run = queue.then(() => getWithRetry(path));
       queue = run.catch(() => {});
       return run;
     },

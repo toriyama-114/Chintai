@@ -263,7 +263,17 @@ function stationKey(name: string): string {
 const STATION_BY_KEY = new Map(ALL_STATIONS.map((s) => [stationKey(s), s]));
 
 /** 物件データの駅名を、このアプリの路線網での駅名に直す。路線網に無い駅は null。 */
-export const canonicalStation = (name: string): string | null => STATION_BY_KEY.get(stationKey(name)) ?? null;
+export function canonicalStation(name: string): string | null {
+  // 物件が数万件あると同じ駅名を何度も引くので、結果を覚えておく
+  let hit = CANONICAL_CACHE.get(name);
+  if (hit === undefined) {
+    hit = STATION_BY_KEY.get(stationKey(name)) ?? null;
+    CANONICAL_CACHE.set(name, hit);
+  }
+  return hit;
+}
+
+const CANONICAL_CACHE = new Map<string, string | null>();
 
 /** 通勤先としてよく選ばれるターミナル駅 */
 export const POPULAR_STATIONS = ['新宿', '渋谷', '東京', '池袋', '品川', '大手町', '新橋', '六本木', '銀座', '秋葉原', '恵比寿', '上野'];

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { fromRaw } from '../src/data/dataset.ts';
 import { decryptJson } from '../src/data/remote.ts';
+import { compactDataset } from './compact.mjs';
 import { encryptJson, newKey } from './crypto.mjs';
 import { pagesUrl } from './publish-data.mjs';
 
@@ -40,6 +42,67 @@ describe('物件データの暗号化', () => {
     const key = newKey();
     expect(newKey()).not.toBe(key);
     expect(encryptJson(data, key).equals(encryptJson(data, key))).toBe(false);
+  });
+});
+
+describe('アップロード用にデータを小さくする', () => {
+  const full = {
+    id: 's000111310264',
+    source: 'suumo',
+    url: 'https://suumo.jp/chintai/jnc_000111310264/',
+    name: 'テスト物件',
+    room: '',
+    ward: '目黒区',
+    address: '東京都目黒区架空町1',
+    access: [{ line: '東急東横線', station: '祐天寺', walk: 6 }],
+    rent: 150000,
+    fee: 8000,
+    deposit: 150000,
+    keyMoney: 0,
+    layout: '1LDK',
+    layoutLabel: '1LDK',
+    area: 40,
+    age: 8,
+    type: 'mansion',
+    structure: null,
+    floor: 3,
+    floors: 5,
+    direction: null,
+    twoOk: null,
+    features: ['f2', 'nokey'],
+    firstSeen: '2026-11-30',
+    plan: 'https://img01.suumo.com/front/gazo/fr/bukken/045/100538676045/100538676045_co.jpg',
+    image: 'https://img01.suumo.com/front/gazo/fr/bukken/862/100507098862/100507098862_gw.jpg',
+  };
+  const meta = { source: 'suumo', updatedAt: '2026-11-30T00:00:00.000Z', areas: [], conditions: { features: [] } };
+  const restore = (properties) => fromRaw({ ...meta, properties }, Date.parse('2026-11-30T12:00:00.000Z')).properties;
+
+  it('小さくしたデータからでも、アプリ側で同じ物件に戻る', () => {
+    const detailed = { ...full, id: 's000111310265', url: 'https://suumo.jp/chintai/jnc_000111310265/', structure: '鉄筋コン', direction: '南', twoOk: false };
+    const compact = compactDataset({ ...meta, properties: [full, detailed] });
+    expect(restore(compact.properties)).toEqual(restore([full, detailed]));
+  });
+
+  it('作り直せる項目は持たない', () => {
+    const [p] = compactDataset({ ...meta, properties: [full] }).properties;
+    expect(p).not.toHaveProperty('url');
+    expect(p).not.toHaveProperty('source');
+    expect(p).not.toHaveProperty('room');
+    expect(p).not.toHaveProperty('twoOk');
+    expect(p.plan).toBe('100538676045_co');
+    expect(p.image).toBe('100507098862_gw');
+    expect(JSON.stringify(p).length).toBeLessThan(JSON.stringify(full).length * 0.7);
+  });
+
+  it('決まった形でない URL はそのまま残す', () => {
+    const odd = { ...full, url: 'https://example.com/other', plan: 'https://example.com/a.jpg', image: null };
+    const [p] = compactDataset({ ...meta, properties: [odd] }).properties;
+    expect(p.url).toBe('https://example.com/other');
+    expect(p.plan).toBe('https://example.com/a.jpg');
+    const [back] = restore([p]);
+    expect(back.url).toBe('https://example.com/other');
+    expect(back.plan).toBe('https://example.com/a.jpg');
+    expect(back.image).toBeNull();
   });
 });
 

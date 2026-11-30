@@ -94,7 +94,16 @@ function build(source: Dataset['source'], properties: Property[], updatedAt: str
   };
 }
 
-type RawProperty = Omit<Property, 'daysAgo' | 'score'> & { firstSeen?: string | null };
+// アップロード用に小さくしたデータ（scripts/compact.mjs）では、作り直せる項目や null の項目が省かれている
+type Omitted = 'source' | 'url' | 'room' | 'structure' | 'direction' | 'twoOk';
+type RawProperty = Omit<Property, 'daysAgo' | 'score' | Omitted> & Partial<Pick<Property, Omitted>> & { firstSeen?: string | null };
+
+/** 「物件コード_種類」に縮めた画像の指定を URL に戻す。URL のままならそのまま返す。 */
+function imageUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const m = value.match(/^(\d+)_(\w+)$/);
+  return m ? `https://img01.suumo.com/front/gazo/fr/bukken/${m[1].slice(-3)}/${m[1]}/${m[1]}_${m[2]}.jpg` : value;
+}
 
 interface RawDataset {
   source: 'suumo';
@@ -126,6 +135,14 @@ export function fromRaw(raw: RawDataset, now = Date.now()): Dataset {
     const ratio = perSqm(p) / (medians.get(p.ward) || perSqm(p));
     return {
       ...p,
+      source: 'suumo',
+      url: p.url ?? `https://suumo.jp/chintai/jnc_${p.id.slice(1)}/`,
+      room: p.room ?? '',
+      plan: imageUrl(p.plan),
+      image: imageUrl(p.image),
+      structure: p.structure ?? null,
+      direction: p.direction ?? null,
+      twoOk: p.twoOk ?? null,
       daysAgo: firstSeen ? Math.max(0, Math.floor((now - Date.parse(firstSeen)) / DAY)) : null,
       score: Math.min(1, Math.max(0, 1.5 - ratio)),
     };
@@ -177,7 +194,8 @@ async function loadLocal(): Promise<boolean> {
 async function loadRemote(url: string, key: string): Promise<RemoteStatus> {
   let data: ArrayBuffer;
   try {
-    const res = await fetch(url, { cache: 'no-store' });
+    // 数 MB あるので、ブラウザのキャッシュを使う（配信元が数分おきに更新を確認させる）
+    const res = await fetch(url);
     if (!res.ok) return 'no-data';
     data = await res.arrayBuffer();
   } catch {

@@ -216,7 +216,12 @@ function recommendScore(h: Hit): number {
 const totalCommute = (h: Hit) => (h.a ?? 0) + (h.b ?? 0);
 
 export function sortHits(hits: Hit[], sort: SortKey): Hit[] {
-  const by = (f: (h: Hit) => number) => hits.sort((x, y) => f(x) - f(y) || x.p.rent - y.p.rent);
+  // 並び替えの基準値は 1 件につき 1 回だけ計算する（物件が数万件あると、比較のたびに計算するのは重い）
+  const by = (f: (h: Hit) => number) =>
+    hits
+      .map((h) => ({ h, k: f(h) }))
+      .sort((x, y) => x.k - y.k || x.h.p.rent - y.h.p.rent)
+      .map((x) => x.h);
   switch (sort) {
     case 'cheap':
       return by((h) => h.p.rent + h.p.fee);

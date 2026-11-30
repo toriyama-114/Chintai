@@ -2,10 +2,11 @@
 //
 //   npm run fetch                       … fetch.config.json の条件で取得
 //   npm run fetch -- --max-pages 2      … エリアごとのページ数を一時的に絞る（動作確認用）
+//   npm run fetch -- --no-publish       … 取得だけ行い、リモート閲覧用のアップロードはしない
 //
 // 取得したデータは自分たちだけで使うためのもの。public/data/ は .gitignore に入れてあり、
 // リポジトリにも公開サイトにも載らない。
-import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,8 @@ export const DATA_DIR = resolve(ROOT, 'public/data');
 export const DATA_PATH = resolve(DATA_DIR, 'properties.json');
 export const DETAILS_PATH = resolve(DATA_DIR, 'details.json');
 const PAGE_SIZE = 50;
+/** 1 エリアあたりのページ数の上限（設定で指定しない場合）。通常は最後のページに達して先に終わる */
+const SAFETY_PAGES = 400;
 
 const log = (msg) => console.log(`[fetch] ${msg}`);
 
@@ -83,7 +86,8 @@ export function buildListPath(area, config, page) {
 function parseArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--max-pages') args.maxPages = Number(argv[++i]);
+    if (argv[i] === '--no-publish') args.publish = false;
+    else if (argv[i] === '--max-pages') args.maxPages = Number(argv[++i]);
     else if (argv[i] === '--areas') args.areas = argv[++i].split(',');
   }
   return args;
@@ -134,11 +138,31 @@ function toProperty(room, area, config, detail, firstSeen) {
   };
 }
 
-export async function fetchAll({ maxPages, areas: onlyAreas } = {}) {
+/**
+ * 一時ファイルを本来の場所へ移す。
+ * Windows では、起動中のアプリ（開発サーバー）などが保存先を開いていると置き換えを拒否されることがあるので、
+ * 少し待ってやり直し、それでも駄目なら中身を書き写す。長時間かけて取得した結果を失わないための処理。
+ */
+export async function replaceFile(tmp, dest) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await rename(tmp, dest);
+      return;
+    } catch (err) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(err?.code)) throw err;
+      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+    }
+  }
+  await copyFile(tmp, dest);
+  await rm(tmp, { force: true });
+}
+
+export async function fetchAll({ maxPages, areas: onlyAreas, publish = true } = {}) {
   const config = await loadConfig();
   const areas = (onlyAreas ?? config.areas ?? []).map(resolveArea);
   if (!areas.length) throw new Error('fetch.config.json: areas にエリアを 1 つ以上指定してください。');
-  const pageLimit = maxPages ?? config.maxPagesPerArea ?? 30;
+  // maxPagesPerArea を指定しなければ、各エリアを最後のページまで取得する（暴走防止の上限だけ設ける）
+  const pageLimit = maxPages ?? config.maxPagesPerArea ?? SAFETY_PAGES;
 
   const previous = await readJson(DATA_PATH, null);
   const details = await readJson(DETAILS_PATH, {});
@@ -194,7 +218,7 @@ export async function fetchAll({ maxPages, areas: onlyAreas } = {}) {
   await mkdir(DATA_DIR, { recursive: true });
   const tmp = `${DATA_PATH}.tmp`;
   await writeFile(tmp, JSON.stringify(dataset));
-  await rename(tmp, DATA_PATH);
+  await replaceFile(tmp, DATA_PATH);
   log(`${dataset.properties.length.toLocaleString('ja-JP')} 部屋を保存しました → public/data/properties.json`);
   const cut = scope.filter((x) => x.truncated);
   if (cut.length > 0) {
@@ -203,7 +227,7 @@ export async function fetchAll({ maxPages, areas: onlyAreas } = {}) {
   }
 
   // リモート閲覧用に、暗号化して GitHub に置く（fetch.config.json で "publish": true のとき）
-  if (config.publish && !maxPages && !onlyAreas) {
+  if (config.publish && publish && !maxPages && !onlyAreas) {
     const { publishData } = await import('./publish-data.mjs');
     try {
       await publishData();
