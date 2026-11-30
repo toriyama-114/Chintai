@@ -5,7 +5,7 @@ import { ALL_STATIONS, LINES, WARDS, canonicalStation, lineByName } from '../dat
 import { travelTimesFrom } from '../data/transit';
 import { DEFAULTS, chips, cleared, fromParams, hasConditionParams, initialCost, search, toParams, type Conditions } from './conditions';
 
-// 実データが無い環境（テスト・公開サイト）ではサンプル物件が使われる
+// テストでは、テスト用の物件データが入っている（src/test-setup.ts）
 const PROPERTIES = dataset().properties;
 
 describe('駅データ', () => {

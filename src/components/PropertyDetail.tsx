@@ -1,4 +1,4 @@
-import { FEATURE_GROUPS, NOW_YEAR, SOURCE_LABEL, TYPE_LABEL, type Property } from '../data/properties';
+import { FEATURE_GROUPS, SOURCE_LABEL, TYPE_LABEL, type Property } from '../data/properties';
 import {
   ageLabel,
   annotate,
@@ -28,8 +28,7 @@ interface Props {
 
 function listedLabel(p: Property): string | null {
   if (p.daysAgo === null) return null;
-  if (p.source !== 'sample') return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
-  return p.daysAgo === 0 ? '本日公開' : `${p.daysAgo}日前に公開`;
+  return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
 }
 
 export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClose }: Props) {
@@ -37,7 +36,6 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
   const cost = initialCost(p);
   const state = useDetail(p);
   const detail = state.status === 'ready' ? state.detail : null;
-  const real = p.source !== 'sample';
   const site = SOURCE_LABEL[p.source];
 
   const twoOk = detail?.twoOk ?? p.twoOk;
@@ -160,10 +158,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
             <dt>専有面積</dt>
             <dd>{p.area}㎡</dd>
             <dt>築年数</dt>
-            <dd>
-              {ageLabel(p.age)}
-              {!real && `（${NOW_YEAR - p.age}年築）`}
-            </dd>
+            <dd>{ageLabel(p.age)}</dd>
             <dt>階</dt>
             <dd>{p.type === 'house' ? floorLabel(p) : `${floorLabel(p)} / ${p.floors}階建`}</dd>
             {direction && (
@@ -188,7 +183,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
               ))}
             </dd>
             <dt>入居</dt>
-            <dd>{detail?.moveIn ?? p.moveIn ?? (features.has('now') ? '即入居可' : real ? '詳細ページで確認' : '要相談')}</dd>
+            <dd>{detail?.moveIn ?? p.moveIn ?? (features.has('now') ? '即入居可' : '詳細ページで確認')}</dd>
             {extra.map(
               ([label, value]) =>
                 value && (
@@ -206,7 +201,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
             )}
           </dl>
           {state.status === 'loading' && <p className="hint">二人入居の可否・設備などを取得しています…</p>}
-          {state.status === 'error' && real && (
+          {state.status === 'error' && (
             <p className="hint">詳細を取得できませんでした。二人入居の可否や設備は{site}のページで確認してください。</p>
           )}
         </section>
@@ -253,11 +248,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
           </section>
         )}
 
-        <p className="sample-note">
-          {real
-            ? `掲載元の情報をもとに表示しています。最新の募集状況・条件は必ず${site}のページで確認してください。`
-            : 'この物件は動作確認用のサンプルデータで、実在する物件ではありません。'}
-        </p>
+        <p className="data-note">掲載元の情報をもとに表示しています。最新の募集状況・条件は必ず{site}のページで確認してください。</p>
       </div>
     </Sheet>
   );

@@ -50,7 +50,7 @@ async function main() {
 
   if (plan === 'first') {
     console.log('[start] 物件データがまだ無いので、取得してから起動します（数分かかります）。');
-    if (!(await refresh())) console.error('[start] サンプルデータで起動します。');
+    if (!(await refresh())) console.error('[start] 物件データが無いまま起動します（画面には案内だけが出ます）。');
   }
 
   const args = [resolve(ROOT, 'node_modules/vite/bin/vite.js'), ...(process.argv.includes('--lan') ? ['--host'] : [])];

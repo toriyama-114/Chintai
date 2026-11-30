@@ -1,7 +1,7 @@
-// アプリが表示する物件データ一式。次の順に探し、どれも無ければサンプル物件を使う。
+// アプリが表示する物件データ一式。次の順に探す。どちらも無ければ物件は 0 件で、アプリは案内だけを表示する。
 //   1. ./data/properties.json … 自分の PC で起動したとき（npm run fetch で作る実データ）
 //   2. 暗号化して GitHub に置いたデータ … 公開サイトを鍵付きリンクで開いたとき（remote.ts）
-import { FEATURE_LABEL, generateSample, type Property } from './properties';
+import { FEATURE_LABEL, type Property } from './properties';
 import { decryptJson, takeKey } from './remote';
 import { WARDS } from './stations';
 
@@ -31,7 +31,7 @@ export interface FetchScope {
 }
 
 export interface Dataset {
-  source: 'sample' | 'suumo';
+  /** データを取得した日時。物件が 1 件も無いとき（読み込めていないとき）は null */
   updatedAt: string | null;
   properties: Property[];
   byId: Map<string, Property>;
@@ -58,7 +58,6 @@ export function truncationNote(scope: FetchScope | null): string {
 }
 
 const WARD_ORDER = new Map(WARDS.map((w, i) => [w.name, i]));
-const WARD_GROUP = new Map(WARDS.map((w) => [w.name, w.group]));
 
 /** ID → 物件。別のサイトの同じ部屋をまとめた物件は、まとめられた側の ID（aliases）からも引ける。 */
 function indexById(properties: Property[]): Map<string, Property> {
@@ -68,28 +67,26 @@ function indexById(properties: Property[]): Map<string, Property> {
   return map;
 }
 
-function build(source: Dataset['source'], properties: Property[], updatedAt: string | null, scope: FetchScope | null): Dataset {
+export function buildDataset(properties: Property[], updatedAt: string | null, scope: FetchScope | null): Dataset {
   const counts = new Map<string, WardInfo>();
   for (const p of properties) {
     const info = counts.get(p.ward);
     if (info) info.count++;
     else {
       const pref = (p.address.match(/^(東京都|北海道|(?:京都|大阪)府|.{2,3}県)/) ?? [])[1] ?? 'その他';
-      counts.set(p.ward, { name: p.ward, group: source === 'sample' ? WARD_GROUP.get(p.ward) ?? pref : pref, count: 1 });
+      counts.set(p.ward, { name: p.ward, group: pref, count: 1 });
     }
   }
   const wards = [...counts.values()].sort(
     (a, b) => (WARD_ORDER.get(a.name) ?? 999) - (WARD_ORDER.get(b.name) ?? 999) || a.name.localeCompare(b.name, 'ja'),
   );
 
-  // 実データで全物件について分かるのは、一覧から読み取れる項目と、設備ごとの調査を終えた項目（scripts/suumo/scan.mjs）。
+  // 全物件について分かるのは、一覧から読み取れる項目と、設備ごとの調査を終えた項目（scripts/suumo/scan.mjs）。
   // 取得時に指定した条件は全物件が満たしているので、絞り込みの選択肢には出さない。
   const fixed = new Set(scope?.conditions.features ?? []);
-  const features =
-    source === 'sample' ? new Set(FEATURE_LABEL.keys()) : new Set(['f2', 'top', 'nodep', 'nokey', ...Object.keys(scope?.scanned ?? {})].filter((f) => FEATURE_LABEL.has(f) && !fixed.has(f)));
+  const features = new Set(['f2', 'top', 'nodep', 'nokey', ...Object.keys(scope?.scanned ?? {})].filter((f) => FEATURE_LABEL.has(f) && !fixed.has(f)));
 
   return {
-    source,
     updatedAt,
     properties,
     byId: indexById(properties),
@@ -159,14 +156,14 @@ export function fromRaw(raw: RawDataset, now = Date.now()): Dataset {
       score: Math.min(1, Math.max(0, 1.5 - ratio)),
     };
   });
-  return build('suumo', properties, raw.updatedAt, { areas: raw.areas, conditions: raw.conditions, scanned: raw.featureScan ?? {} });
+  return buildDataset(properties, raw.updatedAt, { areas: raw.areas, conditions: raw.conditions, scanned: raw.featureScan ?? {} });
 }
 
 let current: Dataset | null = null;
 
-/** いま使っている物件データ。未設定ならサンプル。 */
+/** いま使っている物件データ。まだ読み込めていなければ、物件が 0 件のデータ。 */
 export function dataset(): Dataset {
-  return (current ??= build('sample', generateSample(), null, null));
+  return (current ??= buildDataset([], null, null));
 }
 
 export function setDataset(d: Dataset) {
@@ -223,7 +220,7 @@ async function loadRemote(url: string, key: string): Promise<RemoteStatus> {
   }
 }
 
-/** 起動時に 1 回だけ呼ぶ。実データがあれば読み込み、無ければサンプルのまま。 */
+/** 起動時に 1 回だけ呼ぶ。物件データがあれば読み込む。無ければ 0 件のまま（アプリは案内を表示する）。 */
 export async function loadDataset(): Promise<Dataset> {
   // 鍵は先に取り出しておく（URL の # 以降から消すため）
   const key = takeKey();

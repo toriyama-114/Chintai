@@ -2,13 +2,13 @@
 
 ふたりで住む部屋を探すための Web アプリです。アカウント登録は不要で、検索条件・お気に入りリスト・物件ページをそのまま URL で共有できます。
 
-物件データは次の 3 通りです。
+開き方は次の 3 通りです。
 
 | 開き方 | 物件データ | 使いどころ |
 | --- | --- | --- |
 | **自分の PC で起動**（`npm start`） | SUUMO・D-ROOM の掲載情報を自分の PC で取得 | 実際の部屋探し。全機能が使える |
 | **公開サイトを鍵付きリンクで開く** | 上のデータを暗号化して置いたもの | 外出先やパートナーの端末から見る |
-| **公開サイトをふつうに開く** | サンプル物件 | 画面や操作の確認 |
+| **公開サイトをふつうに開く** | なし（鍵付きリンクから開くよう案内するだけ） | — |
 
 ## 自分たち専用で使う
 
@@ -125,7 +125,7 @@ npm test         # 検索ロジックと取得処理のテスト
 npm run build    # dist/ に静的ファイルを出力
 ```
 
-`main` に push すると GitHub Actions が GitHub Pages に公開します。公開サイトは、鍵を持たない端末にはサンプル物件を表示します。
+`main` に push すると GitHub Actions が GitHub Pages に公開します。公開サイトは、鍵を持たない端末には物件を表示しません（鍵付きリンクから開くよう案内します）。
 
 ## できること
 
@@ -138,7 +138,7 @@ npm run build    # dist/ に静的ファイルを出力
 
 ## 物件データについて
 
-`public/data/properties.json` があればそれを、無ければサンプル物件を使います（[src/data/dataset.ts](src/data/dataset.ts)）。サンプル物件は [src/data/properties.ts](src/data/properties.ts) が実在の路線・駅とエリアの相場感から決定的に生成するもので、実在する物件ではありません。
+`public/data/properties.json` があればそれを、無ければ暗号化して置いたデータを使います（[src/data/dataset.ts](src/data/dataset.ts)）。どちらも無いときは物件を表示せず、案内だけを出します。テストでは、実在の路線・駅とエリアの相場感から決定的に作ったテスト用の物件データを使います（[src/data/sample.ts](src/data/sample.ts)。アプリには含まれません）。
 
 通勤時間は [src/data/transit.ts](src/data/transit.ts) が「1駅あたりの平均分数＋乗り換え時間」から求める概算で、実際のダイヤとは異なります。
 
@@ -148,8 +148,9 @@ npm run build    # dist/ に静的ファイルを出力
 | --- | --- |
 | `src/data/stations.ts` | 路線・駅・市区町村 |
 | `src/data/transit.ts` | 駅間の所要時間（概算） |
-| `src/data/properties.ts` | 物件の型、こだわり条件、サンプル生成 |
-| `src/data/dataset.ts` | 実データ／サンプルの読み込み |
+| `src/data/properties.ts` | 物件の型、こだわり条件 |
+| `src/data/dataset.ts` | 物件データの読み込み |
+| `src/data/sample.ts` / `src/test-setup.ts` | テスト用の物件データ（アプリには含まれない） |
 | `scripts/fetch-suumo.mjs` | 一覧の取得（`npm run fetch`） |
 | `scripts/suumo/` | SUUMO のページの解析、robots.txt の確認、詳細取得用のローカル API |
 | `scripts/droom/` | D-ROOM の一覧・詳細ページの解析と取得 |

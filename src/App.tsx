@@ -603,17 +603,11 @@ export default function App() {
             </>
           )}
 
-          {data.source === 'suumo' && data.updatedAt ? (
-            <p className="sample-note">
+          {data.updatedAt && (
+            <p className="data-note">
               {sourceNames}の掲載情報（{updatedLabel(data.updatedAt)} 取得・{data.properties.length.toLocaleString('ja-JP')}件）を表示しています。
-              自分たちだけで使うためのデータです。{remoteStatus() === 'ok' && 'このページのリンクは鍵を持つ端末でだけ実データを表示します。'}通勤時間は概算です。
+              自分たちだけで使うためのデータです。{remoteStatus() === 'ok' && 'このページは、鍵を持つ端末でだけ物件を表示します。'}通勤時間は概算です。
               {cutNote && ` ${cutNote}`}
-            </p>
-          ) : (
-            <p className="sample-note">
-              {remoteStatus() === 'bad-key' && '鍵が合わないため、実データを表示できません。最新の鍵付きリンクから開き直してください。 '}
-              {remoteStatus() === 'no-data' && '実データを取得できませんでした。時間をおいて開き直してください。 '}
-              掲載している物件は動作確認用のサンプルデータです。通勤時間は概算です。
             </p>
           )}
         </main>

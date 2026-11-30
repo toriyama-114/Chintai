@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { suumoApi } from './scripts/suumo/api-plugin.mjs';
 
@@ -6,6 +6,8 @@ import { suumoApi } from './scripts/suumo/api-plugin.mjs';
 // suumoApi はローカルで起動したとき（dev / preview）だけ働く、物件詳細の取得用 API。
 export default defineConfig({
   base: './',
+  // テストでは、決定的に作ったテスト用の物件データを使う（src/data/sample.ts）
+  test: { setupFiles: ['./src/test-setup.ts'] },
   plugins: [react(), suumoApi()],
   server: {
     port: 5173,
