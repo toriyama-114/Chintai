@@ -24,6 +24,8 @@ interface Props {
   onChange: (next: Conditions) => void;
   onPickCommute: (who: Who) => void;
   onPickLocation: (tab: 'area' | 'line') => void;
+  /** 条件の履歴を開く（共有ボードを使っているときだけ渡す） */
+  onHistory?: () => void;
 }
 
 function toggled<T>(list: T[], v: T): T[] {
@@ -99,7 +101,7 @@ export function CommuteRow(props: {
   );
 }
 
-export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Props) {
+export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHistory }: Props) {
   const set = (patch: Partial<Conditions>) => onChange(normalize({ ...c, ...patch }));
   const { caps, scope } = dataset();
   // このデータで絞り込めるこだわり条件だけを残す
@@ -311,6 +313,17 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Prop
           ))}
         </div>
       </section>
+      )}
+
+      {onHistory && (
+        <section className="fsec" id="sec-history">
+          <h3>条件の履歴</h3>
+          <p className="hint">この条件はふたりで共有しています。どちらかが変えた内容は履歴に残り、前の条件に戻せます。</p>
+          <button type="button" className="station-btn" onClick={onHistory}>
+            <span>これまでの条件を見る</span>
+            <Icon name="right" size={16} />
+          </button>
+        </section>
       )}
     </div>
   );

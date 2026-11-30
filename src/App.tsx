@@ -26,7 +26,9 @@ import {
   type SortKey,
   type Who,
 } from './lib/conditions';
+import { HistorySheet } from './components/HistorySheet';
 import { board, initialBoard } from './lib/board';
+import { createCondSync } from './lib/cond-sync';
 import { useFavorites } from './lib/favorites';
 
 type View = 'search' | 'fav' | 'shared';
@@ -38,6 +40,7 @@ type Overlay =
   | { t: 'loc'; tab: 'area' | 'line' }
   | { t: 'commute'; who: Who }
   | { t: 'room'; id: string }
+  | { t: 'history' }
   | ({ t: 'share' } & ShareTarget);
 
 /** history.state に重ねて開いている画面を持たせ、戻るボタンで 1 枚ずつ閉じられるようにする */
@@ -70,6 +73,9 @@ function buildUrl(c: Conditions, o: { view: View; ids: string[]; room: string | 
   const s = q.toString();
   return `${location.origin}${location.pathname}${s ? `?${s}` : ''}`;
 }
+
+/** クエリ文字列を、いまのデータに照らして決まった形にそろえる（無効な値を落とし、並びを一定にする） */
+const canonQuery = (query: string) => toParams(fromParams(new URLSearchParams(query))).toString();
 
 /** 共有ボードの条件の控え（ボードを読めなかったときの表示用） */
 const LOCAL_COND = 'futaribeya:cond';
@@ -112,13 +118,14 @@ export default function App() {
     const parsed = parseLocation();
     // 共有ボードを使っているときは、そこに保存された条件が基準になる。
     // 条件の付いた共有リンクで開いたときだけ、そのリンクの条件で表示する（その時点ではボードには保存しない）。
-    if (board() && !hasConditionParams(new URLSearchParams(location.search))) {
+    const linked = hasConditionParams(new URLSearchParams(location.search));
+    if (board() && !linked) {
       const state = initialBoard();
       // ボードを読めなかったとき（圏外など）は、この端末に控えてある条件を使う
       const saved = state ? state.cond : readLocalCond();
       if (saved != null) parsed.cond = fromParams(new URLSearchParams(saved));
     }
-    return parsed;
+    return { ...parsed, linked };
   });
   /** 共有ボードを使っているか */
   const shared = board() !== null;
@@ -128,7 +135,27 @@ export default function App() {
   const [stack, setStack] = useState<Overlay[]>(() => readHState()?.stack ?? (init.room ? [{ t: 'room', id: init.room }] : []));
   const [limit, setLimit] = useState(PAGE);
   const [toast, setToast] = useState<string | null>(null);
-  const favs = useFavorites(setToast);
+
+  // 共有ボードとの条件の同期。ほかの端末の変更を取り込んだら、画面の条件を差し替える
+  const adopt = useRef<(query: string, why: 'remote' | 'merged') => void>(() => {});
+  adopt.current = (query, why) => {
+    setCond(fromParams(new URLSearchParams(query)));
+    setToast(why === 'remote' ? 'ほかの端末で変更された条件を反映しました' : '共有中の条件に、いまの変更を反映しました');
+  };
+  const [sync] = useState(() => {
+    const client = board();
+    if (!client) return null;
+    return createCondSync({
+      client,
+      initial: initialBoard(),
+      start: toParams(init.cond).toString(),
+      pinned: init.linked,
+      canon: canonQuery,
+      onAdopt: (query, why) => adopt.current(query, why),
+      remember: writeLocalCond,
+    });
+  });
+  const favs = useFavorites(setToast, sync?.refresh);
   const isDesktop = useMedia('(min-width: 960px)');
   const closing = useRef(false);
 
@@ -226,42 +253,61 @@ export default function App() {
 
   const change = useCallback((next: Conditions) => setCond(normalize(next)), []);
 
-  // 条件を変えたら、少し待ってから共有ボードに保存する（開いただけでは保存しない）
+  // 条件を変えたら、少し待ってから共有ボードに保存する（開いただけでは保存しない）。
+  // 保存のしかた（最新を読み直して、変えた項目だけを反映する）は lib/cond-sync.ts。
   const condQuery = toParams(cond).toString();
-  const savedQuery = useRef(condQuery);
-  const latestQuery = useRef(condQuery);
-  latestQuery.current = condQuery;
+  const saveFailed = useRef(false);
 
   const saveCondNow = useCallback(() => {
-    const client = board();
-    const query = latestQuery.current;
-    if (!client || query === savedQuery.current) return;
-    savedQuery.current = query;
-    writeLocalCond(query);
-    client.saveCond(query).catch(() => {
-      // 保存できなくても検索は続けられる。次に条件を変えたときにまた試す
-      savedQuery.current = '\u0000';
-    });
-  }, []);
+    sync?.save().then(
+      () => {
+        saveFailed.current = false;
+      },
+      () => {
+        // 保存できなくても検索は続けられる。次にボードを読めたときに保存し直す
+        if (!saveFailed.current) setToast('条件を保存できませんでした。通信状況を確認してください');
+        saveFailed.current = true;
+      },
+    );
+  }, [sync]);
 
   useEffect(() => {
-    if (condQuery === savedQuery.current) return;
+    if (!sync) return;
+    sync.setLocal(condQuery);
+    if (!sync.dirty) return;
     const timer = window.setTimeout(saveCondNow, 1000);
     return () => window.clearTimeout(timer);
-  }, [condQuery, saveCondNow]);
+  }, [condQuery, sync, saveCondNow]);
 
   // 保存を待っている間に再読み込みやタブの切り替えをされても、変更を取りこぼさない
   useEffect(() => {
+    if (!sync) return;
+    const onLeave = () => sync.flush();
     const onHide = () => {
-      if (document.hidden) saveCondNow();
+      if (document.hidden) sync.flush();
     };
-    window.addEventListener('pagehide', saveCondNow);
+    window.addEventListener('pagehide', onLeave);
     document.addEventListener('visibilitychange', onHide);
     return () => {
-      window.removeEventListener('pagehide', saveCondNow);
+      window.removeEventListener('pagehide', onLeave);
       document.removeEventListener('visibilitychange', onHide);
     };
-  }, [saveCondNow]);
+  }, [sync]);
+
+  // 起動時にボードを読めなかったときは、少し待って読み直す（その後は 30 秒ごとの読み直しに任せる）
+  useEffect(() => {
+    if (!sync || sync.synced) return;
+    const timers = [3000, 10000].map((ms) =>
+      window.setTimeout(() => {
+        if (!sync.synced) sync.refresh().catch(() => {});
+      }, ms),
+    );
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [sync]);
+
+  // 条件を見せるためのリンク（検索結果の共有）以外には、条件を付けない。
+  // 共有ボードを使っている相手は、開けばボードの条件になるため。古い条件の付いたリンクが出回るのも防ぐ。
+  const linkCond = shared ? DEFAULTS : cond;
 
   const goView = (v: View) => {
     setView(v);
@@ -301,14 +347,14 @@ export default function App() {
       return {
         heading: 'この部屋を共有',
         text: p && acc ? `${p.name}｜${p.layout}・${man(p.rent)}万円・${acc.station}駅 徒歩${acc.walk}分` : '',
-        url: buildUrl(cond, { view: 'search', ids: [], room: o.id }),
+        url: buildUrl(linkCond, { view: 'search', ids: [], room: o.id }),
       };
     }
     if (o.kind === 'list') {
       return {
         heading: 'リストを共有',
         text: `気になる部屋を${o.ids.length}件まとめたよ。見てみて！`,
-        url: buildUrl(cond, { view: 'shared', ids: o.ids, room: null }),
+        url: buildUrl(linkCond, { view: 'shared', ids: o.ids, room: null }),
       };
     }
     const labels = activeChips.map((x) => x.label).slice(0, 6).join('／');
@@ -320,7 +366,13 @@ export default function App() {
   };
 
   const filterPanel = (
-    <FilterPanel c={cond} onChange={change} onPickCommute={(who) => open({ t: 'commute', who })} onPickLocation={(tab) => open({ t: 'loc', tab })} />
+    <FilterPanel
+      c={cond}
+      onChange={change}
+      onPickCommute={(who) => open({ t: 'commute', who })}
+      onPickLocation={(tab) => open({ t: 'loc', tab })}
+      onHistory={sync ? () => open({ t: 'history' }) : undefined}
+    />
   );
 
   const sorts = sortOptions(cond);
@@ -536,7 +588,7 @@ export default function App() {
                     key={h.p.id}
                     hit={h}
                     c={cond}
-                    href={buildUrl(cond, { view: 'search', ids: [], room: h.p.id })}
+                    href={buildUrl(linkCond, { view: 'search', ids: [], room: h.p.id })}
                     fav={favIds.includes(h.p.id)}
                     onFav={() => toggleFav(h.p.id)}
                     onOpen={() => open({ t: 'room', id: h.p.id })}
@@ -609,6 +661,22 @@ export default function App() {
               />
             );
           }
+          case 'history':
+            if (!sync) return null;
+            return (
+              <HistorySheet
+                key={key}
+                load={sync.history}
+                current={condQuery}
+                canon={canonQuery}
+                onRestore={(query) => {
+                  change(fromParams(new URLSearchParams(query)));
+                  setToast('条件を戻しました');
+                  close();
+                }}
+                onClose={close}
+              />
+            );
           case 'share':
             return <ShareSheet key={key} {...shareInfo(o)} onToast={setToast} onClose={close} />;
         }

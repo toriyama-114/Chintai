@@ -2,7 +2,7 @@
 // - 共有ボードが使えるとき: サーバー側に保存し、鍵を持つ端末のあいだで共有する（端末にも控えを残す）
 // - 使えないとき: これまで通り、この端末の localStorage だけに保存する
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { board, initialBoard } from './board';
+import { board, initialBoard, type BoardState } from './board';
 
 const KEY = 'futaribeya:favs';
 /** この端末のお気に入りを共有ボードへ移し終えた印 */
@@ -28,7 +28,10 @@ function flag(name: string, set = false): boolean {
   }
 }
 
-export function useFavorites(onError?: (message: string) => void) {
+/**
+ * @param loadState ボードを読み直す関数。検索条件の同期と読み込みを共用するために渡す（省略時はボードを直接読む）
+ */
+export function useFavorites(onError?: (message: string) => void, loadState?: () => Promise<BoardState>) {
   const client = board();
   // この端末に元からあったお気に入り。下の「控えを残す」処理で上書きされる前に読んでおく
   const localAtStart = useRef(load());
@@ -100,7 +103,7 @@ export function useFavorites(onError?: (message: string) => void) {
     const refresh = async () => {
       if (document.hidden || pending.current > 0) return;
       try {
-        const state = await client.load();
+        const state = await (loadState ? loadState() : client.load());
         if (!stopped && pending.current === 0) setIds((cur) => (cur.join() === state.favs.join() ? cur : state.favs));
       } catch {
         // つながらないときは、いまの表示のままにする
@@ -115,7 +118,7 @@ export function useFavorites(onError?: (message: string) => void) {
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [client]);
+  }, [client, loadState]);
 
   const toggle = useCallback(
     (id: string) => {

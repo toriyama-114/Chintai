@@ -8,20 +8,65 @@
 // データベース上の形:
 //   /boards/<ボードID>/favs/<物件IDのハッシュ> = 暗号化した { id, at }
 //   /boards/<ボードID>/cond                    = 暗号化した { q, at }（q は URL のクエリ文字列）
+//   /boards/<ボードID>/hist/<履歴ID>           = 暗号化した { q, at }（その時刻に保存された検索条件）
 import { BOARD_DB_URL } from '../board-config';
 import { fromBase64Url } from '../data/remote';
+
+/** 検索条件の履歴 1 件 */
+export interface HistEntry {
+  id: string;
+  /** その時点の検索条件（URL のクエリ文字列） */
+  q: string;
+  /** 保存された時刻（ミリ秒） */
+  at: number;
+}
 
 export interface BoardState {
   /** お気に入りの物件 ID（新しく追加した順） */
   favs: string[];
   /** 最後に保存された検索条件（URL のクエリ文字列）。まだ無ければ null */
   cond: string | null;
+  /** cond が保存された時刻。無ければ null */
+  condAt: number | null;
+  /** 検索条件の履歴（新しい順） */
+  hist: HistEntry[];
 }
 
 export interface BoardClient {
   load(): Promise<BoardState>;
   setFav(id: string, on: boolean): Promise<void>;
-  saveCond(query: string): Promise<void>;
+  saveCond(query: string, at?: number): Promise<void>;
+  saveHist(id: string, query: string, at: number): Promise<void>;
+  removeHist(id: string): Promise<void>;
+}
+
+const HIST_ID = /^[0-9a-z]{20}$/;
+
+/**
+ * 履歴の ID（20 桁の英数字）。先頭 9 桁が時刻なので、ID の順 = 時刻の順になる。
+ * tail を指定すると、同じ時刻・同じ tail なら同じ ID になる（2 台が同じ内容を同時に書いても 1 件で済む）。
+ */
+export function histId(at: number, tail?: string): string {
+  const time = Math.max(0, Math.floor(at)).toString(36).padStart(9, '0').slice(-9);
+  const rest =
+    tail ??
+    Array.from(crypto.getRandomValues(new Uint8Array(11)), (b) => (b % 36).toString(36)).join('');
+  return time + rest.padStart(11, '0').slice(-11);
+}
+
+/**
+ * 保存用に、クエリ文字列の % エンコードを外す（日本語の駅名などが 1/3 の長さになる）。
+ * 読むときは URLSearchParams に通すので、どちらの形でも同じ条件として扱える。
+ */
+function pack(query: string): string {
+  const plain = [...new URLSearchParams(query)].map(([k, v]) => `${k}=${v}`).join('&');
+  // 記号を含む値など、外すと元に戻せなくなる場合はそのまま保存する
+  return unpack(plain) === unpack(query) ? plain : query;
+}
+
+/** 読み込んだクエリ文字列を、比較できる決まった形（% エンコードした形）にそろえる */
+function unpack(q: string): string {
+  return new URLSearchParams(q).toString();
 }
 
 type FetchFn = (
@@ -83,14 +128,30 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
     async load() {
       const res = await fetchFn(`${base}.json`);
       if (!res.ok) throw new Error(`board read failed: ${res.status}`);
-      const data = (await res.json()) as { favs?: Record<string, unknown>; cond?: unknown } | null;
+      const data = (await res.json()) as { favs?: Record<string, unknown>; cond?: unknown; hist?: Record<string, unknown> } | null;
       const entries = await Promise.all(Object.values(data?.favs ?? {}).map((v) => open<{ id: string; at: number }>(v)));
       const favs = entries
         .filter((e): e is { id: string; at: number } => e !== null && typeof e.id === 'string')
         .sort((a, b) => b.at - a.at)
         .map((e) => e.id);
-      const cond = await open<{ q: string }>(data?.cond);
-      return { favs: [...new Set(favs)], cond: cond && typeof cond.q === 'string' ? cond.q : null };
+      const cond = await open<{ q: string; at?: number }>(data?.cond);
+      const hasCond = cond !== null && typeof cond.q === 'string';
+      const hist = (
+        await Promise.all(
+          Object.entries(data?.hist ?? {}).map(async ([id, v]) => {
+            const e = await open<{ q: string; at: number }>(v);
+            return e && typeof e.q === 'string' && typeof e.at === 'number' ? { id, q: unpack(e.q), at: e.at } : null;
+          }),
+        )
+      )
+        .filter((e): e is HistEntry => e !== null)
+        .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+      return {
+        favs: [...new Set(favs)],
+        cond: hasCond ? unpack(cond.q) : null,
+        condAt: hasCond && typeof cond.at === 'number' ? cond.at : null,
+        hist,
+      };
     },
 
     async setFav(id, on) {
@@ -98,8 +159,18 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
       await put(`/favs/${key}`, on ? await seal({ id, at: Date.now() }) : null);
     },
 
-    async saveCond(query) {
-      await put('/cond', await seal({ q: query, at: Date.now() }));
+    async saveCond(query, at = Date.now()) {
+      await put('/cond', await seal({ q: pack(query), at }));
+    },
+
+    async saveHist(id, query, at) {
+      if (!HIST_ID.test(id)) throw new Error('bad history id');
+      await put(`/hist/${id}`, await seal({ q: pack(query), at }));
+    },
+
+    async removeHist(id) {
+      if (!HIST_ID.test(id)) throw new Error('bad history id');
+      await put(`/hist/${id}`, null);
     },
   };
 }

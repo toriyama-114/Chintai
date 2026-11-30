@@ -1380,6 +1380,92 @@ h4 {
   margin-left: 8px;
 }
 
+/* ---- 条件の履歴 ---- */
+
+#sec-history .station-btn {
+  width: 100%;
+  margin-top: 10px;
+  color: var(--ink);
+}
+
+.hist {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hist > li {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.hist > li.now {
+  border-color: var(--brand);
+  background: var(--brand-weak);
+}
+
+.hist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 42px;
+}
+
+.hist-head time {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.hist-now {
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hist-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hist-labels li {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.hist-none,
+.hist-empty {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.hist-none {
+  margin-top: 8px;
+}
+
+.hist-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 8px;
+  text-align: center;
+}
+
 .plan-note {
   display: block;
   font-size: 10.5px;

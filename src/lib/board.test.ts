@@ -1,46 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBoard } from './board';
-
-// Firebase Realtime Database の REST API のうち、使っている部分（GET と PUT）だけをまねた保存先
-function fakeDatabase() {
-  const root: Record<string, unknown> = {};
-  const requests: string[] = [];
-
-  const walk = (path: string[], create: boolean) => {
-    let node = root as Record<string, unknown>;
-    for (const part of path) {
-      if (typeof node[part] !== 'object' || node[part] === null) {
-        if (!create) return null;
-        node[part] = {};
-      }
-      node = node[part] as Record<string, unknown>;
-    }
-    return node;
-  };
-
-  const fetchFn = async (url: string, init?: { method?: string; body?: string }) => {
-    const path = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean);
-    requests.push(`${init?.method ?? 'GET'} /${path.join('/')}`);
-    const last = path.pop()!;
-    if (init?.method === 'PUT') {
-      const value: unknown = JSON.parse(init.body ?? 'null');
-      const parent = walk(path, value !== null);
-      if (parent) {
-        if (value === null) delete parent[last];
-        else parent[last] = value;
-      }
-      return { ok: true, status: 200, json: async () => value };
-    }
-    const parent = walk(path, false);
-    return { ok: true, status: 200, json: async () => parent?.[last] ?? null };
-  };
-
-  return { root, requests, fetchFn };
-}
-
-const KEY_A = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
-const KEY_B = 'ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8';
-const URL_BASE = 'https://example.test';
+import { createBoard, histId } from './board';
+import { KEY_A, KEY_B, URL_BASE, fakeDatabase } from './fake-db';
 
 describe('共有ボード', () => {
   it('同じ鍵を持つ 2 台のあいだで、お気に入りと検索条件が共有される', async () => {
@@ -48,7 +8,7 @@ describe('共有ボード', () => {
     const mine = await createBoard(URL_BASE, KEY_A, db.fetchFn);
     const partner = await createBoard(URL_BASE, KEY_A, db.fetchFn);
 
-    expect(await partner.load()).toEqual({ favs: [], cond: null });
+    expect(await partner.load()).toEqual({ favs: [], cond: null, condAt: null, hist: [] });
 
     await mine.setFav('s000000000101', true);
     await new Promise((r) => setTimeout(r, 5));
@@ -56,7 +16,7 @@ describe('共有ボード', () => {
     await mine.saveCond('c1=八丁堀~60&rh=18');
 
     // 新しく追加したものが先頭
-    expect(await partner.load()).toEqual({ favs: ['s000000000202', 's000000000101'], cond: 'c1=八丁堀~60&rh=18' });
+    expect(await partner.load()).toMatchObject({ favs: ['s000000000202', 's000000000101'], cond: new URLSearchParams('c1=八丁堀~60&rh=18').toString() });
 
     await partner.setFav('s000000000101', false);
     expect((await mine.load()).favs).toEqual(['s000000000202']);
@@ -84,7 +44,7 @@ describe('共有ボード', () => {
     const other = await createBoard(URL_BASE, KEY_B, db.fetchFn);
     await mine.setFav('s1', true);
     await mine.saveCond('rh=18');
-    expect(await other.load()).toEqual({ favs: [], cond: null });
+    expect(await other.load()).toEqual({ favs: [], cond: null, condAt: null, hist: [] });
     expect(Object.keys(db.root.boards as object)).toHaveLength(1);
   });
 
@@ -111,7 +71,7 @@ describe('共有ボード', () => {
     boards[id].favs.broken = 'not-a-valid-value';
     boards[id].favs.number = 12345;
     boards[id].cond = 'also-broken';
-    expect(await board.load()).toEqual({ favs: ['s1'], cond: null });
+    expect(await board.load()).toEqual({ favs: ['s1'], cond: null, condAt: null, hist: [] });
   });
 
   it('保存先がエラーを返したら例外にする', async () => {
@@ -119,5 +79,54 @@ describe('共有ボード', () => {
     const board = await createBoard(URL_BASE, KEY_A, failing);
     await expect(board.load()).rejects.toThrow();
     await expect(board.setFav('s1', true)).rejects.toThrow();
+  });
+
+  it('検索条件は、% エンコードした形でも外した形でも同じ条件として読める', async () => {
+    const db = fakeDatabase();
+    const board = await createBoard(URL_BASE, KEY_A, db.fetchFn);
+    const encoded = new URLSearchParams({ c1: '八丁堀~60', st: '葛西.西葛西', rh: '18' }).toString();
+    await board.saveCond(encoded, 1000);
+    expect(await board.load()).toMatchObject({ cond: encoded, condAt: 1000 });
+    await board.saveCond('c1=八丁堀~60&st=葛西.西葛西&rh=18', 2000);
+    expect(await board.load()).toMatchObject({ cond: encoded, condAt: 2000 });
+  });
+
+  it('駅を 150 駅選んだ条件でも、保存できる大きさに収まる', async () => {
+    const db = fakeDatabase();
+    const board = await createBoard(URL_BASE, KEY_A, db.fetchFn);
+    const stations = Array.from({ length: 150 }, (_, i) => `新御茶ノ水${i}`).join('.');
+    const query = new URLSearchParams({ st: stations, ar: '千代田区.中央区.港区', rh: '25' }).toString();
+    await board.saveCond(query);
+    await board.saveHist(histId(Date.now()), query, Date.now());
+    const state = await board.load();
+    expect(state.cond).toBe(query);
+    expect(state.hist[0].q).toBe(query);
+  });
+
+  it('条件の履歴は新しい順に読め、消すこともできる', async () => {
+    const db = fakeDatabase();
+    const mine = await createBoard(URL_BASE, KEY_A, db.fetchFn);
+    const partner = await createBoard(URL_BASE, KEY_A, db.fetchFn);
+    const a = histId(1000);
+    const b = histId(2000);
+    await mine.saveHist(a, 'rh=18', 1000);
+    await partner.saveHist(b, 'rh=20', 2000);
+    expect((await mine.load()).hist).toEqual([
+      { id: b, q: 'rh=20', at: 2000 },
+      { id: a, q: 'rh=18', at: 1000 },
+    ]);
+    await partner.removeHist(a);
+    expect((await mine.load()).hist.map((e) => e.id)).toEqual([b]);
+    // 履歴の中身も、保存先には読める形で残らない
+    expect(JSON.stringify(db.root)).not.toContain('rh=20');
+    expect(db.requests.filter((r) => r.includes('/hist/')).every((r) => /^PUT \/boards\/[0-9a-f]{32}\/hist\/[0-9a-z]{20}$/.test(r))).toBe(true);
+  });
+
+  it('履歴の ID は時刻の順に並び、末尾を決めれば同じ ID になる', () => {
+    expect(histId(1000) < histId(2000)).toBe(true);
+    expect(histId(1_700_000_000_000) < histId(1_800_000_000_000)).toBe(true);
+    expect(histId(1000)).toMatch(/^[0-9a-z]{20}$/);
+    expect(histId(1000)).not.toBe(histId(1000));
+    expect(histId(1000, '00000000000')).toBe(histId(1000, '00000000000'));
   });
 });

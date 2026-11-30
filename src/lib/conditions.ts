@@ -282,6 +282,8 @@ export function initialCost(p: Property): InitialCost {
 // ---- URL との相互変換 ----
 
 const SEP = '.';
+/** 複数の値を 1 つのクエリにまとめるときの区切り */
+export const LIST_SEP = SEP;
 const join = (xs: string[]) => xs.join(SEP);
 const splitList = (s: string | null) => (s ? s.split(SEP).filter(Boolean) : []);
 
@@ -305,7 +307,9 @@ function commuteFromParam(s: string | null): Commute | null {
 }
 
 /** toParams が使うクエリのキー */
-const CONDITION_KEYS = ['c1', 'c2', 'ar', 'st', 'rl', 'rh', 'fee', 'ly', 'wk', 'al', 'ah', 'age', 'bt', 'sc', 'two', 'f', 'new', 'so'];
+export const CONDITION_KEYS = ['c1', 'c2', 'ar', 'st', 'rl', 'rh', 'fee', 'ly', 'wk', 'al', 'ah', 'age', 'bt', 'sc', 'two', 'f', 'new', 'so'];
+/** そのうち、複数の値を持つもの（エリア・駅・間取り・建物の種類・構造・こだわり条件） */
+export const LIST_KEYS = ['ar', 'st', 'ly', 'bt', 'sc', 'f'];
 
 /** URL のクエリに検索条件が含まれているか（物件 ID や表示の切り替えだけなら false） */
 export function hasConditionParams(q: URLSearchParams): boolean {
