@@ -5,6 +5,13 @@
 //   npm run fetch -- --max-pages 2      … エリアごとのページ数を一時的に絞る（動作確認用）
 //   npm run fetch -- --no-publish       … 取得だけ行い、リモート閲覧用のアップロードはしない
 //   npm run fetch -- --only droom       … 指定したサイトだけ取り直す（ほかのサイトの分は前回のデータを残す）
+//   npm run fetch -- --scan-only        … 一覧は取り直さず、こだわり条件（設備）の調査だけを進める
+//   npm run fetch -- --scan-minutes 120 … 設備の調査にかける時間の目安（分）。超えたら残りは次回に回す
+//
+// こだわり条件（設備）について:
+//   SUUMO の一覧には設備が載っていないので、fetch.config.json の scanFeatures に挙げた設備ごとに
+//   「その設備で絞り込んだ一覧」を取り直して、全物件に設備を付ける（scripts/suumo/scan.mjs）。
+//   一度調べた設備は次回以降に引き継ぎ、新しく見つかった部屋だけ詳細ページから設備を読む。
 //
 // 取得したデータは自分たちだけで使うためのもの。public/data/ は .gitignore に入れてあり、
 // リポジトリにも公開サイトにも載らない。
@@ -12,10 +19,12 @@ import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promis
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BlockedError, createClient } from './suumo/client.mjs';
+import { acquireLock } from './lock.mjs';
+import { BlockedError, NotFoundError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
 import { fetchDroom } from './droom/fetch.mjs';
-import { parseList } from './suumo/parse.mjs';
+import { parseDetail, parseList } from './suumo/parse.mjs';
+import { COMPUTED_FEATURES, applyScan, carryOver, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = resolve(ROOT, 'fetch.config.json');
@@ -23,6 +32,15 @@ const EXAMPLE_PATH = resolve(ROOT, 'fetch.config.example.json');
 export const DATA_DIR = resolve(ROOT, 'public/data');
 export const DATA_PATH = resolve(DATA_DIR, 'properties.json');
 export const DETAILS_PATH = resolve(DATA_DIR, 'details.json');
+const LOCK_PATH = resolve(DATA_DIR, '.fetch.lock');
+/** ほかの取得が動いているとき、終わるのを待つ時間 */
+const LOCK_WAIT_MS = 45 * 60 * 1000;
+/** 新しく見つかった部屋のうち、1 回の取得で詳細ページを読む件数の上限（既定） */
+const DETAILS_PER_RUN = 1000;
+/** 毎回の取得で、まだ調べていない設備の調査にかける時間の目安（分・既定） */
+const SCAN_MINUTES_PER_RUN = 30;
+/** 取得した詳細を保存しておく日数（一覧から消えた物件の分） */
+const DETAIL_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 50;
 /** 1 エリアあたりのページ数の上限（設定で指定しない場合）。通常は最後のページに達して先に終わる */
 const SAFETY_PAGES = 400;
@@ -93,6 +111,8 @@ function parseArgs(argv) {
     else if (argv[i] === '--only') args.only = argv[++i].split(',');
     else if (argv[i] === '--max-pages') args.maxPages = Number(argv[++i]);
     else if (argv[i] === '--areas') args.areas = argv[++i].split(',');
+    else if (argv[i] === '--scan-only') args.scanOnly = true;
+    else if (argv[i] === '--scan-minutes') args.scanMinutes = Number(argv[++i]);
   }
   return args;
 }
@@ -105,9 +125,14 @@ export async function loadConfig() {
   return JSON.parse(await readFile(CONFIG_PATH, 'utf8'));
 }
 
-/** 取得した部屋 → アプリが読む物件データ */
-function toProperty(room, area, config, detail, firstSeen) {
-  const features = new Set([...(config.features ?? []), ...(detail?.features ?? [])]);
+/**
+ * 取得した部屋 → アプリが読む物件データ。
+ * kept は前回のデータから引き継ぐ設備の情報（scan.mjs の carryOver）。
+ * tracking が true なら、設備の分からない新しい部屋に fx: false の印を付ける（あとで詳細ページから読む）。
+ */
+function toProperty(room, area, config, detail, firstSeen, kept = null, tracking = false) {
+  const features = new Set([...(config.features ?? []), ...(kept?.features ?? []), ...(detail?.features ?? [])]);
+  const fx = detail ? true : kept ? kept.fx : tracking ? false : undefined;
   if (room.floor != null && room.floor >= 2) features.add('f2');
   if (room.floor != null && room.floors != null && room.floors >= 2 && room.floor === room.floors) features.add('top');
   if (room.deposit === 0) features.add('nodep');
@@ -139,6 +164,7 @@ function toProperty(room, area, config, detail, firstSeen) {
     firstSeen,
     plan: room.plan,
     image: room.image,
+    ...(fx === undefined ? {} : { fx }),
   };
 }
 
@@ -164,7 +190,17 @@ export async function replaceFile(tmp, dest) {
 /** 別のサイトに載っている同じ部屋を見分けるためのキー（所在地・階・賃料・間取り・面積） */
 const crossKey = (p) => [p.address, p.floor, p.rent, p.layout, p.area].join('|');
 
-export async function fetchAll({ maxPages, areas: onlyAreas, publish = true, only } = {}) {
+export async function fetchAll(options = {}) {
+  // 取得が同時に 2 つ走らないようにする（毎朝の自動取得と、手動の取得が重なったときなど）
+  const release = await acquireLock(LOCK_PATH, { waitMs: LOCK_WAIT_MS, log });
+  try {
+    return await fetchAllLocked(options);
+  } finally {
+    await release();
+  }
+}
+
+async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only, scanOnly = false, scanMinutes } = {}) {
   const config = await loadConfig();
   const areas = (onlyAreas ?? config.areas ?? []).map(resolveArea);
   if (!areas.length) throw new Error('fetch.config.json: areas にエリアを 1 つ以上指定してください。');
@@ -177,10 +213,34 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true, onl
   const firstSeenById = new Map((previous?.properties ?? []).map((p) => [p.id, p.firstSeen ?? null]));
   const today = new Date().toISOString().slice(0, 10);
 
+  const conditions = {
+    rentMin: config.rentMin ?? null,
+    rentMax: config.rentMax ?? null,
+    inclFee: Boolean(config.inclFee),
+    layouts: config.layouts ?? [],
+    walkMax: config.walkMax ?? null,
+    areaMin: config.areaMin ?? null,
+    areaMax: config.areaMax ?? null,
+    ageMax: config.ageMax ?? null,
+    types: config.types ?? [],
+    features: config.features ?? [],
+  };
+  // 設備の調査結果は、条件とエリアが前回と同じときだけ引き継ぐ
+  const keepScan = !maxPages && sameScope(previous, conditions, areas.map((a) => a.name));
+  const featureScan = keepScan ? { ...(previous.featureScan ?? {}) } : {};
+  const kept = keepScan ? carryOver(previous.properties) : () => null;
+  /** 設備を調べ済みなら、新しく見つかった部屋の設備も追いかける */
+  const tracking = Object.keys(featureScan).length > 0;
+  const scanList = (config.scanFeatures ?? []).filter((f) => {
+    if (!FEATURE_CODES[f]) throw new Error(`fetch.config.json: scanFeatures の「${f}」は指定できません。`);
+    return !COMPUTED_FEATURES.includes(f) && !conditions.features.includes(f);
+  });
+  if (scanOnly && !keepScan) throw new Error('条件かエリアが前回の取得から変わっています。先に npm run fetch を実行してください。');
+
   const sources = config.sources ?? ['suumo'];
   /** 今回取り直すサイト。--only で絞った場合、それ以外は前回のデータをそのまま残す */
-  const run = only ? sources.filter((x) => only.includes(x)) : sources;
-  if (!run.length) throw new Error(`取得するサイトがありません（sources: ${sources.join(', ')}）。`);
+  const run = scanOnly ? [] : only ? sources.filter((x) => only.includes(x)) : sources;
+  if (!run.length && !scanOnly) throw new Error(`取得するサイトがありません（sources: ${sources.join(', ')}）。`);
 
   const byId = new Map();
   // 同じ部屋が別の建物名・別の不動産会社で載ることがあるので、所在地と部屋の条件が同じなら 1 件にまとめる
@@ -202,12 +262,12 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true, onl
       total = result.total || total;
       for (const room of result.rooms) {
         if (byId.has(room.id)) continue;
-        const key = [room.address, room.floor, room.rent, room.layoutLabel, room.area, room.age].join('|');
+        const key = roomKey(room);
         if (sameRoom.has(key)) continue;
         sameRoom.add(key);
         // 前回のデータがあれば「初めて見つけた日」を引き継ぐ。初回は SUUMO の新着マークだけを頼りにする
         const firstSeen = firstSeenById.has(room.id) ? firstSeenById.get(room.id) : previous || room.isNew ? today : null;
-        byId.set(room.id, toProperty(room, area, config, details[room.id], firstSeen));
+        byId.set(room.id, toProperty(room, area, config, details[room.id], firstSeen, kept(room), tracking));
       }
       log(`${area.name} ${page}ページ目: 建物 ${result.buildings} 件（累計 ${byId.size} 部屋 / SUUMO 上の該当 ${total.toLocaleString('ja-JP')} 件）`);
       if (result.buildings < PAGE_SIZE) break;
@@ -215,8 +275,51 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true, onl
     scope.push({ name: area.name, pref: area.pref, pages: Math.min(page, pageLimit), total, truncated: page > pageLimit });
   }
 
+  // ---- 新しく見つかった部屋の設備（SUUMO の詳細ページ）----
+  // 設備ごとの調査は「その時点で載っていた部屋」にしか効かないので、あとから載った部屋は 1 件ずつ詳細を読む。
+  // 詳細からは、二人入居の可否・構造・向きも分かる。
+  if (run.includes('suumo') && !maxPages) {
+    const waiting = [...byId.values()].filter((p) => p.fx === false);
+    const pending = waiting.slice(0, Math.max(0, config.detailsPerRun ?? DETAILS_PER_RUN));
+    if (pending.length) {
+      log(
+        `設備の分からない ${waiting.length.toLocaleString('ja-JP')} 部屋のうち ${pending.length.toLocaleString('ja-JP')} 部屋を、詳細ページから読みます（約 ${Math.ceil((pending.length * 3) / 60)} 分）。`,
+      );
+      let done = 0;
+      try {
+        for (const p of pending) {
+          try {
+            const detail = { ...parseDetail(await client.get(`/chintai/jnc_${p.id.slice(1)}/`)), fetchedAt: new Date().toISOString() };
+            details[p.id] = detail;
+            p.features = [...new Set([...p.features, ...detail.features])];
+            p.twoOk = detail.twoOk ?? p.twoOk;
+            p.structure = detail.structure ?? p.structure;
+            p.direction = detail.direction ?? p.direction;
+            p.fx = true;
+          } catch (err) {
+            // 募集が終わった部屋はそのままにする（次回の一覧からは消える）
+            if (!(err instanceof NotFoundError)) throw err;
+          }
+          if (++done % 100 === 0) {
+            await writeFile(DETAILS_PATH, JSON.stringify(details));
+            log(`詳細 ${done} / ${pending.length} 件`);
+          }
+        }
+      } catch (err) {
+        log(`詳細ページの取得を途中でやめました（ここまでの分は保存します）: ${err?.message ?? err}`);
+      }
+    }
+    // 一覧から消えて 30 日たった物件の詳細は捨てる
+    const now = Date.now();
+    for (const [id, d] of Object.entries(details)) {
+      if (!byId.has(id) && now - Date.parse(d.fetchedAt ?? 0) > DETAIL_KEEP_MS) delete details[id];
+    }
+    await mkdir(DATA_DIR, { recursive: true });
+    await writeFile(DETAILS_PATH, JSON.stringify(details));
+  }
+
   // ---- D-ROOM ----
-  if (sources.includes('droom')) {
+  if (sources.includes('droom') && !scanOnly) {
     const hadDroom = previousOf('droom').length > 0;
     let droom = previousOf('droom');
     if (run.includes('droom')) {
@@ -250,35 +353,43 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true, onl
     if (merged) log(`SUUMO と D-ROOM の両方に載っていた ${merged} 部屋を 1 件にまとめました。`);
   }
 
-  const all = [...byId.values()];
+  // 設備の調査だけを進めるときは、前回のデータをそのまま使う
+  const all = scanOnly ? previous.properties : [...byId.values()];
   const dataset = {
     source: 'suumo',
-    updatedAt: new Date().toISOString(),
+    updatedAt: scanOnly ? previous.updatedAt : new Date().toISOString(),
     counts: {
       suumo: all.filter((p) => (p.source ?? 'suumo') === 'suumo').length,
       droom: all.filter((p) => p.source === 'droom').length,
     },
-    conditions: {
-      rentMin: config.rentMin ?? null,
-      rentMax: config.rentMax ?? null,
-      inclFee: Boolean(config.inclFee),
-      layouts: config.layouts ?? [],
-      walkMax: config.walkMax ?? null,
-      areaMin: config.areaMin ?? null,
-      areaMax: config.areaMax ?? null,
-      ageMax: config.ageMax ?? null,
-      types: config.types ?? [],
-      features: config.features ?? [],
-    },
-    areas: scope,
+    conditions,
+    areas: scanOnly ? previous.areas : scope,
+    /** 設備ごとの調査を終えた日時（設備 ID → ISO 形式）。ここにある設備は、アプリで絞り込みに使える */
+    featureScan,
     properties: all,
   };
 
-  await mkdir(DATA_DIR, { recursive: true });
-  const tmp = `${DATA_PATH}.tmp`;
-  await writeFile(tmp, JSON.stringify(dataset));
-  await replaceFile(tmp, DATA_PATH);
-  log(`${dataset.properties.length.toLocaleString('ja-JP')} 部屋を保存しました → public/data/properties.json`);
+  const save = async () => {
+    await mkdir(DATA_DIR, { recursive: true });
+    const tmp = `${DATA_PATH}.tmp`;
+    await writeFile(tmp, JSON.stringify(dataset));
+    await replaceFile(tmp, DATA_PATH);
+  };
+  const canPublish = config.publish && publish && !maxPages && !onlyAreas;
+  const upload = async () => {
+    if (!canPublish) return;
+    const { publishData } = await import('./publish-data.mjs');
+    try {
+      await publishData();
+    } catch (err) {
+      log(`アップロードに失敗しました（取得したデータは保存済みです）: ${err?.message ?? err}`);
+    }
+  };
+
+  if (!scanOnly) {
+    await save();
+    log(`${dataset.properties.length.toLocaleString('ja-JP')} 部屋を保存しました → public/data/properties.json`);
+  }
   const cut = scope.filter((x) => x.truncated);
   if (cut.length > 0) {
     const names = cut.length <= 5 ? cut.map((x) => x.name).join('・') : `${scope.length} エリア中 ${cut.length} エリア`;
@@ -286,14 +397,36 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true, onl
   }
 
   // リモート閲覧用に、暗号化して GitHub に置く（fetch.config.json で "publish": true のとき）
-  if (config.publish && publish && !maxPages && !onlyAreas) {
+  if (canPublish && !scanOnly) {
     log(`内訳: SUUMO ${dataset.counts.suumo.toLocaleString('ja-JP')} 部屋 / D-ROOM ${dataset.counts.droom.toLocaleString('ja-JP')} 部屋`);
-    const { publishData } = await import('./publish-data.mjs');
-    try {
-      await publishData();
-    } catch (err) {
-      log(`アップロードに失敗しました（取得したデータは保存済みです）: ${err?.message ?? err}`);
+    await upload();
+  }
+
+  // ---- こだわり条件（設備）の調査 ----
+  // まだ調べていない設備を、時間の目安に収まる分だけ進める。1 つ終わるごとに保存・アップロードするので、
+  // 途中で止めても終わった分は残り、アプリではその設備から順に絞り込みに使えるようになる。
+  const todo = scanList.filter((f) => !featureScan[f]);
+  const minutes = scanMinutes ?? (scanOnly ? Infinity : config.scanMinutesPerRun ?? SCAN_MINUTES_PER_RUN);
+  if (todo.length && sources.includes('suumo') && !maxPages && !onlyAreas && minutes > 0) {
+    log(`設備の調査: 残り ${todo.length} 項目（${todo.join(', ')}）`);
+    const started = Date.now();
+    let finished = 0;
+    for (const feature of todo) {
+      if (Date.now() - started > minutes * 60_000) break;
+      try {
+        const hits = await scanFeature({ client, areas, config, feature, buildListPath, pageLimit: SAFETY_PAGES, pageSize: PAGE_SIZE, log });
+        const tagged = applyScan(dataset.properties, feature, hits);
+        featureScan[feature] = new Date().toISOString();
+        await save();
+        finished++;
+        log(`設備 ${feature}: ${tagged.toLocaleString('ja-JP')} 部屋に付けました（${hits.pages} ページ）。残り ${todo.length - finished} 項目`);
+        await upload();
+      } catch (err) {
+        log(`設備の調査を中断しました（終わった分は保存済みです）: ${err?.message ?? err}`);
+        break;
+      }
     }
+    if (finished < todo.length) log(`設備の調査は ${todo.length - finished} 項目が残っています。次回の取得で続きを調べます。`);
   }
   return dataset;
 }

@@ -111,6 +111,8 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
   const otherIds = others.flatMap((g) => g.items.map(([id]) => id));
   const fixed = scope?.conditions.features ?? [];
   const hasDroom = dataset().properties.some((p) => p.source === 'droom');
+  // まだ選べない設備がある（設備ごとの取得が終わっていない）
+  const pendingScan = FEATURE_GROUPS.some((g) => g.items.some(([id]) => !caps.features.has(id) && !fixed.includes(id)));
   const [showAll, setShowAll] = useState(() => c.features.some((f) => otherIds.includes(f)));
 
   const featureChips = (items: [string, string][]) => (
@@ -294,7 +296,9 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
           <p className="hint scope-note">
             {fixed.length > 0 && <>取得時の条件：{fixed.map((f) => FEATURE_LABEL.get(f) ?? f).join('・')}。</>}
             {fixed.includes('bt') && hasDroom && <>D-ROOM の物件は設備欄に「バス・トイレ別」の記載がないことが多いため、記載がなくても含めています。</>}
-            そのほかの設備は fetch.config.json の features で指定すると、取得の段階で絞り込めます。
+            {pendingScan
+              ? 'ほかの設備は、取得が終わったものから順に選べるようになります。'
+              : '設備の情報は、SUUMO の検索結果と各サイトの詳細ページをもとにしています。'}
           </p>
         )}
       </section>

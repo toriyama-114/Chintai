@@ -312,6 +312,7 @@ describe('取得を打ち切ったエリアの注記', () => {
   const scope = (flags: boolean[]): FetchScope => ({
     areas: flags.map((truncated, i) => ({ name: `エリア${i + 1}`, pages: 1, total: 100, truncated })),
     conditions: { rentMin: null, rentMax: null, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: [] },
+    scanned: {},
   });
 
   it('打ち切りが無ければ何も出さない', () => {
@@ -351,5 +352,29 @@ describe('別のサイトの同じ部屋をまとめた物件', () => {
     expect(data.byId.has('s000000000999')).toBe(false);
     // 件数は 2 件のまま（別名は物件を増やさない）
     expect(data.properties).toHaveLength(2);
+  });
+});
+
+describe('絞り込みに出すこだわり条件（実データ）', () => {
+  const raw = (featureScan?: Record<string, string>) => ({
+    source: 'suumo' as const,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    areas: [],
+    conditions: { rentMin: null, rentMax: null, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: ['bt'] },
+    ...(featureScan ? { featureScan } : {}),
+    properties: [
+      { ...dataset().properties[0], id: 's000000000001', source: 'suumo' as const, features: ['bt', 'al'], firstSeen: null },
+      { ...dataset().properties[0], id: 's000000000002', source: 'suumo' as const, features: ['bt'], firstSeen: null },
+    ],
+  });
+
+  it('設備を調べていなければ、一覧から分かる条件だけを出す', () => {
+    expect([...fromRaw(raw()).caps.features].sort()).toEqual(['f2', 'nodep', 'nokey', 'top']);
+  });
+
+  it('調べ終えた設備は選べるようになる（取得時に固定した条件と、知らない ID は出さない）', () => {
+    const data = fromRaw(raw({ al: '2026-12-01T01:00:00.000Z', wash: '2026-12-01T02:00:00.000Z', bt: '2026-12-01T03:00:00.000Z', unknown: 'x' }));
+    expect([...data.caps.features].sort()).toEqual(['al', 'f2', 'nodep', 'nokey', 'top', 'wash']);
+    expect(search({ ...DEFAULTS, twoOnly: false, features: ['al'] }, data.properties).map((h) => h.p.id)).toEqual(['s000000000001']);
   });
 });

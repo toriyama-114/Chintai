@@ -26,6 +26,8 @@ export interface FetchScope {
     types: string[];
     features: string[];
   };
+  /** 設備ごとの調査を終えた日時（設備 ID → ISO 形式）。ここにある設備は、全物件について有無が分かっている */
+  scanned: Record<string, string>;
 }
 
 export interface Dataset {
@@ -80,11 +82,11 @@ function build(source: Dataset['source'], properties: Property[], updatedAt: str
     (a, b) => (WARD_ORDER.get(a.name) ?? 999) - (WARD_ORDER.get(b.name) ?? 999) || a.name.localeCompare(b.name, 'ja'),
   );
 
-  // 実データで全物件について分かるのは、一覧から読み取れる項目だけ。
+  // 実データで全物件について分かるのは、一覧から読み取れる項目と、設備ごとの調査を終えた項目（scripts/suumo/scan.mjs）。
   // 取得時に指定した条件は全物件が満たしているので、絞り込みの選択肢には出さない。
   const fixed = new Set(scope?.conditions.features ?? []);
   const features =
-    source === 'sample' ? new Set(FEATURE_LABEL.keys()) : new Set(['f2', 'top', 'nodep', 'nokey'].filter((f) => !fixed.has(f)));
+    source === 'sample' ? new Set(FEATURE_LABEL.keys()) : new Set(['f2', 'top', 'nodep', 'nokey', ...Object.keys(scope?.scanned ?? {})].filter((f) => FEATURE_LABEL.has(f) && !fixed.has(f)));
 
   return {
     source,
@@ -118,6 +120,7 @@ interface RawDataset {
   updatedAt: string;
   areas: FetchScope['areas'];
   conditions: FetchScope['conditions'];
+  featureScan?: Record<string, string>;
   properties: RawProperty[];
 }
 
@@ -156,7 +159,7 @@ export function fromRaw(raw: RawDataset, now = Date.now()): Dataset {
       score: Math.min(1, Math.max(0, 1.5 - ratio)),
     };
   });
-  return build('suumo', properties, raw.updatedAt, { areas: raw.areas, conditions: raw.conditions });
+  return build('suumo', properties, raw.updatedAt, { areas: raw.areas, conditions: raw.conditions, scanned: raw.featureScan ?? {} });
 }
 
 let current: Dataset | null = null;

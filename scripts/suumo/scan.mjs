@@ -1,0 +1,76 @@
+// こだわり条件（設備）を、SUUMO の全物件に付けるための処理。
+//
+// SUUMO の一覧ページには設備が載っていない。そこで「設備 X で絞り込んだ一覧」を取り直し、
+// そこに出てきた部屋に X を付ける（= 設備 1 つにつき、一覧をもう 1 周する）。
+// 設備は部屋ごとにほとんど変わらないので、一度調べた結果は次回以降の取得に引き継ぐ。
+// 新しく見つかった部屋だけは、詳細ページから設備を読む（fetch-suumo.mjs）。
+import { parseList } from './parse.mjs';
+
+/** 一覧の情報（階・敷金・礼金）から計算できる条件。取得のたびに計算し直すので、調べたり引き継いだりしない */
+export const COMPUTED_FEATURES = ['f2', 'top', 'nodep', 'nokey'];
+
+/**
+ * 同じ部屋を見分けるキー（所在地・階・賃料・間取り・面積・築年数）。
+ * 同じ部屋が別の不動産会社から別の ID で載ることがあるので、ID が違ってもこのキーが同じなら同じ部屋として扱う。
+ * 一覧から読んだ部屋と、保存してある物件データのどちらからでも同じ値になる。
+ */
+export const roomKey = (r) => [r.address, r.floor, r.rent, r.layoutLabel, r.area, r.age ?? 0].join('|');
+
+/** 設備 feature で絞り込んだ一覧を最後まで読み、出てきた部屋の ID とキーを集める */
+export async function scanFeature({ client, areas, config, feature, buildListPath, pageLimit, pageSize, log = () => {}, parse = parseList }) {
+  const ids = new Set();
+  const keys = new Set();
+  let pages = 0;
+  const scanConfig = { ...config, features: [...new Set([...(config.features ?? []), feature])] };
+  for (const area of areas) {
+    let page = 1;
+    for (; page <= pageLimit; page++) {
+      const result = parse(await client.get(buildListPath(area, scanConfig, page)));
+      pages++;
+      for (const room of result.rooms) {
+        ids.add(room.id);
+        keys.add(roomKey(room));
+      }
+      if (result.buildings < pageSize) break;
+    }
+    if (page > pageLimit) throw new Error(`${area.name} が ${pageLimit} ページを超えたため、設備「${feature}」を最後まで調べられませんでした。`);
+    log(`設備 ${feature}: ${area.name} まで完了（${pages} ページ・${ids.size.toLocaleString('ja-JP')} 部屋）`);
+  }
+  return { ids, keys, pages };
+}
+
+/** scanFeature の結果を物件データに反映する（SUUMO の物件だけ）。付けた件数を返す。 */
+export function applyScan(properties, feature, hits) {
+  let tagged = 0;
+  for (const p of properties) {
+    if ((p.source ?? 'suumo') !== 'suumo') continue;
+    if (!hits.ids.has(p.id) && !hits.keys.has(roomKey(p))) continue;
+    tagged++;
+    if (!p.features.includes(feature)) p.features = [...p.features, feature];
+  }
+  return tagged;
+}
+
+/**
+ * 前回のデータから設備の情報を引き継ぐための索引。
+ * 返す関数に部屋を渡すと、前回その部屋に付いていた { features, fx } を返す（初めて見る部屋なら null）。
+ * fx: true = 詳細ページから設備を読んだ / false = まだ読めていない（次回読む）/ 無し = 設備ごとの調査で分かっている
+ */
+export function carryOver(previousProperties) {
+  const byId = new Map();
+  const byKey = new Map();
+  for (const p of previousProperties) {
+    if ((p.source ?? 'suumo') !== 'suumo') continue;
+    const kept = { features: p.features.filter((f) => !COMPUTED_FEATURES.includes(f)), fx: p.fx };
+    byId.set(p.id, kept);
+    byKey.set(roomKey(p), kept);
+  }
+  return (room) => byId.get(room.id) ?? byKey.get(roomKey(room)) ?? null;
+}
+
+/** 条件やエリアが前回と違えば、調べた結果は使い回せない（対象の部屋が大きく入れ替わるため） */
+export function sameScope(previous, conditions, areaNames) {
+  if (!previous) return false;
+  const names = (previous.areas ?? []).map((a) => a.name);
+  return JSON.stringify(previous.conditions) === JSON.stringify(conditions) && JSON.stringify(names) === JSON.stringify(areaNames);
+}
