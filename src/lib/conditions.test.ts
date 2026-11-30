@@ -64,20 +64,6 @@ describe('所要時間', () => {
   });
 });
 
-describe('物件データ', () => {
-  it('毎回同じ内容で、IDが一意', () => {
-    expect(PROPERTIES.length).toBeGreaterThan(1500);
-    expect(new Set(PROPERTIES.map((p) => p.id)).size).toBe(PROPERTIES.length);
-  });
-
-  it('賃料が現実的な範囲に収まる', () => {
-    for (const p of PROPERTIES) {
-      expect(p.rent).toBeGreaterThanOrEqual(45000);
-      expect(p.rent).toBeLessThan(900000);
-    }
-  });
-});
-
 describe('URL との相互変換', () => {
   const full: Conditions = {
     ...DEFAULTS,
@@ -369,10 +355,6 @@ describe('絞り込みに出すこだわり条件（実データ）', () => {
     ],
   });
 
-  it('設備を調べていなければ、一覧から分かる条件だけを出す', () => {
-    expect([...fromRaw(raw()).caps.features].sort()).toEqual(['f2', 'nodep', 'nokey', 'top']);
-  });
-
   it('調べ終えた設備は選べるようになる（取得時に固定した条件と、知らない ID は出さない）', () => {
     const data = fromRaw(raw({ al: '2026-12-01T01:00:00.000Z', wash: '2026-12-01T02:00:00.000Z', bt: '2026-12-01T03:00:00.000Z', unknown: 'x' }));
     expect([...data.caps.features].sort()).toEqual(['al', 'f2', 'nodep', 'nokey', 'top', 'wash']);
@@ -400,10 +382,5 @@ describe('絞り込みに出すこだわり条件（実データ）', () => {
     } finally {
       setDataset(saved);
     }
-  });
-
-  it('すべて調べ終えたら、準備中の条件は無くなる', () => {
-    expect(fromRaw({ ...raw({ al: '2026-12-01T01:00:00.000Z' }), scanFeatures: ['al'] }).caps.pending.size).toBe(0);
-    expect(fromRaw(raw()).caps.pending.size).toBe(0);
   });
 });

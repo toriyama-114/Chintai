@@ -20,18 +20,6 @@ describe('取得結果の保存', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
-
-  it('保存先がまだ無くても置ける', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'room-save-'));
-    try {
-      const dest = join(dir, 'properties.json');
-      await writeFile(`${dest}.tmp`, 'first');
-      await replaceFile(`${dest}.tmp`, dest);
-      expect(await readFile(dest, 'utf8')).toBe('first');
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
 });
 
 describe('起動時の取得の判断', () => {

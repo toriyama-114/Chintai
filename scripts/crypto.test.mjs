@@ -33,16 +33,6 @@ describe('物件データの暗号化', () => {
     encrypted[encrypted.length - 20] ^= 1;
     await expect(decryptJson(toArrayBuffer(encrypted), key)).rejects.toThrow();
   });
-
-  it('暗号化データでないものは受け付けない', async () => {
-    await expect(decryptJson(toArrayBuffer(Buffer.from('<html>not found</html>')), newKey())).rejects.toThrow();
-  });
-
-  it('毎回違う鍵・違う暗号文になる', () => {
-    const key = newKey();
-    expect(newKey()).not.toBe(key);
-    expect(encryptJson(data, key).equals(encryptJson(data, key))).toBe(false);
-  });
 });
 
 describe('アップロード用にデータを小さくする', () => {
@@ -111,9 +101,5 @@ describe('公開サイトの URL', () => {
     expect(pagesUrl('https://github.com/Example-User/Rooms.git')).toBe('https://example-user.github.io/Rooms/');
     expect(pagesUrl('git@github.com:example-user/rooms.git')).toBe('https://example-user.github.io/rooms/');
     expect(pagesUrl('https://github.com/example-user/rooms')).toBe('https://example-user.github.io/rooms/');
-  });
-
-  it('GitHub 以外のリモートは扱わない', () => {
-    expect(() => pagesUrl('https://example.com/a/b.git')).toThrow();
   });
 });

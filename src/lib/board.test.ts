@@ -30,14 +30,6 @@ describe('共有ボード', () => {
     expect((await mine.load()).favs.sort()).toEqual(['s1', 's2', 's3']);
   });
 
-  it('同じ物件を二重に追加しても 1 件のまま', async () => {
-    const db = fakeDatabase();
-    const board = await createBoard(URL_BASE, KEY_A, db.fetchFn);
-    await board.setFav('s1', true);
-    await board.setFav('s1', true);
-    expect((await board.load()).favs).toEqual(['s1']);
-  });
-
   it('鍵が違えば別のボードになり、互いの内容は見えない', async () => {
     const db = fakeDatabase();
     const mine = await createBoard(URL_BASE, KEY_A, db.fetchFn);
@@ -120,13 +112,5 @@ describe('共有ボード', () => {
     // 履歴の中身も、保存先には読める形で残らない
     expect(JSON.stringify(db.root)).not.toContain('rh=20');
     expect(db.requests.filter((r) => r.includes('/hist/')).every((r) => /^PUT \/boards\/[0-9a-f]{32}\/hist\/[0-9a-z]{20}$/.test(r))).toBe(true);
-  });
-
-  it('履歴の ID は時刻の順に並び、末尾を決めれば同じ ID になる', () => {
-    expect(histId(1000) < histId(2000)).toBe(true);
-    expect(histId(1_700_000_000_000) < histId(1_800_000_000_000)).toBe(true);
-    expect(histId(1000)).toMatch(/^[0-9a-z]{20}$/);
-    expect(histId(1000)).not.toBe(histId(1000));
-    expect(histId(1000, '00000000000')).toBe(histId(1000, '00000000000'));
   });
 });

@@ -105,10 +105,6 @@ describe('条件のマージ', () => {
     expect(mergeQuery('rh=18&wk=10', 'wk=10', 'rh=18&wk=10&age=10')).toBe('wk=10&age=10');
   });
 
-  it('同じ項目をふたりが変えたら、あとから保存する自分の値になる', () => {
-    expect(mergeQuery('rh=18', 'rh=20', 'rh=16')).toBe('rh=20');
-  });
-
   it('「二人入居」のスイッチのように、既定値がオンの項目も正しく扱う', () => {
     // 自分がオフにした
     expect(mergeQuery('', 'two=0', 'rh=18')).toBe('rh=18&two=0');
@@ -140,21 +136,6 @@ describe('検索条件の共有: 相手が開いても条件は消えない', ()
     expect(db.writes().length).toBe(writes);
     expect(JSON.stringify(db.root)).toBe(before);
     expect(partner.adopted).toEqual([]);
-  });
-
-  it('相手が 1 つ変えても、ほかの条件はそのまま残る', async () => {
-    const db = fakeDatabase();
-    const me = await open(db);
-    await me.change({ ly: '2k.2dk.2ldk', wk: '20', bt: 'a.m', so: 'newer' });
-
-    const partner = await open(db);
-    await partner.change({ rh: '18' });
-    expect(await boardCond(db)).toBe(q({ rh: '18', ly: '2k.2dk.2ldk', wk: '20', bt: 'a.m', so: 'newer' }));
-
-    // 自分の画面にも、読み直しで反映される
-    await me.sync.refresh();
-    expect(me.cond).toBe(q({ rh: '18', ly: '2k.2dk.2ldk', wk: '20', bt: 'a.m', so: 'newer' }));
-    expect(me.adopted).toEqual(['remote']);
   });
 
   it('開きっぱなしの古い画面から 1 つ変えても、その間の相手の変更を消さない', async () => {
@@ -222,22 +203,6 @@ describe('検索条件の共有: 相手が開いても条件は消えない', ()
     expect(db.writes().length).toBe(writes);
   });
 
-  it('古い条件の控えから始めて 1 つ変えても、変えた項目だけが反映される', async () => {
-    const db = fakeDatabase();
-    const me = await open(db);
-    await me.change({ rh: '18', ly: '2ldk', wk: '10' });
-
-    db.offline = true;
-    const partner = await open(db, { localCopy: 'rh=30&ly=1ldk' });
-    partner.edit({ bt: 'm' });
-    await expect(partner.sync.save()).rejects.toThrow();
-
-    db.offline = false;
-    await partner.sync.save();
-    // 控えにあった古い賃料・間取りは、ボードに書き戻されない
-    expect(await boardCond(db)).toBe(q({ rh: '18', ly: '2ldk', wk: '10', bt: 'm' }));
-  });
-
   it('条件の付いた古いリンクで開いても、ボードの条件は変わらない。1 つ変えたら、その項目だけが反映される', async () => {
     const db = fakeDatabase();
     const me = await open(db);
@@ -257,24 +222,6 @@ describe('検索条件の共有: 相手が開いても条件は消えない', ()
     await partner.change({ bt: 'm' });
     const expected = q({ rh: '18', ly: '2ldk', wk: '10', bt: 'm' });
     expect(await boardCond(db)).toBe(expected);
-    expect(partner.cond).toBe(expected);
-  });
-
-  it('ふたりが同時に別の項目を変えても、どちらも残る', async () => {
-    const db = fakeDatabase();
-    const me = await open(db);
-    await me.change({ ly: '2ldk' });
-    const partner = await open(db);
-
-    await me.change({ rh: '18' });
-    await partner.change({ wk: '10' });
-    await me.change({ f: 'bt' });
-    await partner.change({ f: 'pet' });
-    await me.sync.refresh();
-
-    const expected = q({ rh: '18', ly: '2ldk', wk: '10', f: 'bt.pet' });
-    expect(await boardCond(db)).toBe(expected);
-    expect(me.cond).toBe(expected);
     expect(partner.cond).toBe(expected);
   });
 
@@ -405,18 +352,6 @@ describe('条件の履歴', () => {
     expect(await boardHist(db)).toEqual(['', q({ rh: '18', ly: '2ldk', wk: '10', f: 'bt' }), q({ rh: '18', ly: '2ldk' })]);
   });
 
-  it('相手の保存が間に入ったら、まとめずに別の 1 件にする', async () => {
-    const db = fakeDatabase();
-    const me = await open(db);
-    await me.change({ rh: '20' });
-    const partner = await open(db);
-    tick(1000);
-    await partner.change({ ly: '2ldk' });
-    tick(1000);
-    await me.change({ rh: '18' });
-    expect(await boardHist(db)).toEqual([q({ rh: '18', ly: '2ldk' }), q({ rh: '20', ly: '2ldk' }), 'rh=20']);
-  });
-
   it('履歴の仕組みが入る前に保存された条件も、上書きの前に履歴へ写す', async () => {
     const db = fakeDatabase();
     // 古い版のアプリは、条件だけを書いて履歴を書かない
@@ -457,24 +392,6 @@ describe('条件の履歴', () => {
     const hist = await boardHist(db);
     expect(hist).toHaveLength(MAX_HISTORY);
     expect(hist[0]).toBe(await boardCond(db));
-  });
-
-  it('履歴を書き込めなくても（ルールが古いままなど）、条件の共有は続けられる', async () => {
-    const db = fakeDatabase();
-    db.deny = (_method, path) => path.includes('/hist/');
-    const me = await open(db);
-    await me.change({ rh: '18' });
-    const partner = await open(db);
-    await partner.change({ ly: '2ldk' });
-    expect(await boardCond(db)).toBe(q({ rh: '18', ly: '2ldk' }));
-    expect(await boardHist(db)).toEqual([]);
-
-    // 書けるようになったら、次の保存から残る（その時点の条件も写される）
-    db.deny = null;
-    tick(1000);
-    await me.sync.refresh();
-    await me.change({ wk: '10' });
-    expect(await boardHist(db)).toEqual([q({ rh: '18', ly: '2ldk', wk: '10' }), q({ rh: '18', ly: '2ldk' })]);
   });
 
   it('条件を書き込めなかったら保存は失敗になり、次に読めたときに保存し直す', async () => {

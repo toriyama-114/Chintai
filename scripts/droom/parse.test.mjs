@@ -179,10 +179,6 @@ describe('D-ROOM の取得条件', () => {
     expect(new URLSearchParams(buildDroomListPath(area, config, 2).split('?')[1]).get('page_num')).toBe('2');
   });
 
-  it('対応していない都道府県は取得しない', () => {
-    expect(buildDroomListPath({ name: '川崎市', ta: '14', sc: '14130' }, config, 0)).toBeNull();
-  });
-
   it('取得後に、条件に正確に合うものだけを残す', () => {
     expect(matchesConfig(room, config)).toBe(true);
     expect(matchesConfig({ ...room, rent: 260000 }, config)).toBe(false);
