@@ -47,6 +47,8 @@ npm start        # 起動する。データが古ければ裏で取得し直す�
   powershell -ExecutionPolicy Bypass -File scripts\schedule-daily.ps1
   ```
 
+  毎朝 7:00 に `npm run fetch` を実行します（サインインしている間だけ動き、PC がスリープ・電源オフだった場合は次に使えるようになったときに実行されます）。実行結果はリポジトリ直下の `fetch.log` に残ります。解除は `Unregister-ScheduledTask -TaskName 'Futaribeya-Fetch' -Confirm:$false`。
+
 - 手動で更新するときは `npm run fetch`。
 
 ### リモートから見る（暗号化して公開サイトに置く）

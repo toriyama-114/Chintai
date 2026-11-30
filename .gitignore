@@ -13,3 +13,6 @@ fetch.config.json
 # リモート閲覧用の鍵と、鍵付きリンク（絶対にコミットしない）
 data.key
 remote-link.txt
+
+# 毎日の自動取得の実行ログ
+fetch.log
