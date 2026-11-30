@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dataset, fromRaw, truncationNote, type FetchScope } from '../data/dataset';
+import { dataset, fromRaw, setDataset, truncationNote, type FetchScope } from '../data/dataset';
 import type { Property } from '../data/properties';
 import { ALL_STATIONS, LINES, WARDS, canonicalStation, lineByName } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
@@ -313,7 +313,7 @@ describe('取得を打ち切ったエリアの注記', () => {
     areas: flags.map((truncated, i) => ({ name: `エリア${i + 1}`, pages: 1, total: 100, truncated })),
     conditions: { rentMin: null, rentMax: null, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: [] },
     scanned: {},
-    scanPending: false,
+    planned: [],
   });
 
   it('打ち切りが無ければ何も出さない', () => {
@@ -379,10 +379,31 @@ describe('絞り込みに出すこだわり条件（実データ）', () => {
     expect(search({ ...DEFAULTS, twoOnly: false, features: ['al'] }, data.properties).map((h) => h.p.id)).toEqual(['s000000000001']);
   });
 
-  it('調べる予定の設備が残っている間だけ「取得の途中」とみなす（外した設備は数えない）', () => {
-    const scan = { al: '2026-12-01T01:00:00.000Z' };
-    expect(fromRaw({ ...raw(scan), scanFeatures: ['al', 'wash'] }).scope?.scanPending).toBe(true);
-    expect(fromRaw({ ...raw(scan), scanFeatures: ['al'] }).scope?.scanPending).toBe(false);
-    expect(fromRaw({ ...raw(), scanFeatures: [] }).scope?.scanPending).toBe(false);
+  it('調べる予定でまだ調べていない設備は「準備中」として選べるが、絞り込みには効かない', () => {
+    const data = fromRaw({ ...raw({ al: '2026-12-01T01:00:00.000Z' }), scanFeatures: ['al', 'pet', 'bt'] });
+    // 調べ終えた al は使える。pet は準備中。取得時に固定した bt と、予定に無い ac はどちらでもない
+    expect(data.caps.features.has('al')).toBe(true);
+    expect([...data.caps.pending]).toEqual(['pet']);
+
+    const saved = dataset();
+    setDataset(data);
+    try {
+      // 準備中の条件は URL や共有ボードに保存できる。予定に無い条件は落とす
+      const c = fromParams(new URLSearchParams('f=al.pet.ac&two=0'));
+      expect(c.features).toEqual(['al', 'pet']);
+      expect(toParams(c).get('f')).toBe('al.pet');
+      // 絞り込みに効くのは al だけ（pet を持つ物件が無くても 0 件にならない）
+      expect(search(c).map((h) => h.p.id)).toEqual(['s000000000001']);
+      expect(search({ ...c, features: ['pet'] })).toHaveLength(2);
+      // 設定中の条件の表示では、準備中と分かるようにする
+      expect(chips(c).map((x) => x.label)).toEqual(['オートロック', 'ペット相談可（準備中）']);
+    } finally {
+      setDataset(saved);
+    }
+  });
+
+  it('すべて調べ終えたら、準備中の条件は無くなる', () => {
+    expect(fromRaw({ ...raw({ al: '2026-12-01T01:00:00.000Z' }), scanFeatures: ['al'] }).caps.pending.size).toBe(0);
+    expect(fromRaw(raw()).caps.pending.size).toBe(0);
   });
 });

@@ -199,6 +199,6 @@ export function sampleDataset(): Dataset {
     areas: [],
     conditions: { rentMin: null, rentMax: null, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: [] },
     scanned,
-    scanPending: false,
+    planned: [],
   });
 }

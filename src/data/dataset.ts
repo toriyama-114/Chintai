@@ -28,8 +28,8 @@ export interface FetchScope {
   };
   /** 設備ごとの調査を終えた日時（設備 ID → ISO 形式）。ここにある設備は、全物件について有無が分かっている */
   scanned: Record<string, string>;
-  /** 調べる予定の設備のうち、まだ調べ終わっていないものがある */
-  scanPending: boolean;
+  /** 調べる予定の設備（fetch.config.json の scanFeatures）。調べ終えていないものも含む */
+  planned: string[];
 }
 
 export interface Dataset {
@@ -46,6 +46,11 @@ export interface Dataset {
     structure: boolean;
     /** 絞り込みに使えるこだわり条件 */
     features: Set<string>;
+    /**
+     * これから調べる予定で、まだ絞り込みには使えないこだわり条件（準備中）。
+     * 選んでおくことはできる（共有ボードで相手にも見える）が、調べ終えるまで絞り込みには効かない。
+     */
+    pending: Set<string>;
     /** 「情報の新しさ」で絞り込める */
     newDays: boolean;
   };
@@ -87,6 +92,7 @@ export function buildDataset(properties: Property[], updatedAt: string | null, s
   // 取得時に指定した条件は全物件が満たしているので、絞り込みの選択肢には出さない。
   const fixed = new Set(scope?.conditions.features ?? []);
   const features = new Set(['f2', 'top', 'nodep', 'nokey', ...Object.keys(scope?.scanned ?? {})].filter((f) => FEATURE_LABEL.has(f) && !fixed.has(f)));
+  const pending = new Set((scope?.planned ?? []).filter((f) => FEATURE_LABEL.has(f) && !fixed.has(f) && !features.has(f)));
 
   return {
     updatedAt,
@@ -98,6 +104,7 @@ export function buildDataset(properties: Property[], updatedAt: string | null, s
       twoOkComplete: properties.every((p) => p.twoOk !== null),
       structure: properties.every((p) => p.structure !== null),
       features,
+      pending,
       newDays: properties.some((p) => p.daysAgo !== null),
     },
   };
@@ -159,10 +166,12 @@ export function fromRaw(raw: RawDataset, now = Date.now()): Dataset {
       score: Math.min(1, Math.max(0, 1.5 - ratio)),
     };
   });
-  const scanned = raw.featureScan ?? {};
-  // 調べる予定の一覧が無い古い形のデータでは、調べ始めていれば「途中」とみなす
-  const scanPending = raw.scanFeatures ? raw.scanFeatures.some((f) => !scanned[f]) : Object.keys(scanned).length > 0;
-  return buildDataset(properties, raw.updatedAt, { areas: raw.areas, conditions: raw.conditions, scanned, scanPending });
+  return buildDataset(properties, raw.updatedAt, {
+    areas: raw.areas,
+    conditions: raw.conditions,
+    scanned: raw.featureScan ?? {},
+    planned: raw.scanFeatures ?? [],
+  });
 }
 
 let current: Dataset | null = null;

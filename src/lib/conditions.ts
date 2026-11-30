@@ -251,10 +251,13 @@ export function search(c: Conditions, list: Property[] = dataset().properties): 
   const structSet = c.structures.length
     ? new Set(STRUCT_OPTIONS.filter((o) => c.structures.includes(o.id)).flatMap((o) => o.match))
     : null;
+  // 準備中のこだわり条件（まだ全物件について調べ終えていないもの）は、選ばれていても絞り込みには使わない
+  const usable = dataset().caps.features;
+  const effective = c.features.every((f) => usable.has(f)) ? c : { ...c, features: c.features.filter((f) => usable.has(f)) };
   const hits: Hit[] = [];
   for (const p of list) {
     const h = annotate(p, c);
-    if (matches(h, c, layoutSet, structSet)) hits.push(h);
+    if (matches(h, effective, layoutSet, structSet)) hits.push(h);
   }
   return sortHits(hits, c.sort);
 }
@@ -341,6 +344,7 @@ export function toParams(c: Conditions): URLSearchParams {
 
 export function fromParams(q: URLSearchParams): Conditions {
   const wards = new Set(dataset().wards.map((w) => w.name));
+  const { caps } = dataset();
   const c: Conditions = {
     ...DEFAULTS,
     commuteA: commuteFromParam(q.get('c1')),
@@ -358,7 +362,8 @@ export function fromParams(q: URLSearchParams): Conditions {
     types: splitList(q.get('bt')).flatMap((code) => TYPE_OPTIONS.filter((o) => o.code === code).map((o) => o.id)),
     structures: splitList(q.get('sc')).filter((s): s is StructGroup => STRUCT_OPTIONS.some((o) => o.id === s)),
     twoOnly: q.get('two') !== '0',
-    features: splitList(q.get('f')).filter((f) => FEATURE_LABEL.has(f)),
+    // 選べるのは、絞り込みに使える条件と準備中の条件（調べる対象から外した条件は落とす）
+    features: splitList(q.get('f')).filter((f) => caps.features.has(f) || caps.pending.has(f)),
     newDays: num(q.get('new'), NEW_STEPS),
   };
   const so = q.get('so') as SortKey | null;
@@ -456,7 +461,8 @@ export function chips(c: Conditions): Chip[] {
   }
   for (const f of c.features) {
     if (COST_FEATURES.some(([id]) => id === f)) continue;
-    out.push({ key: `f-${f}`, label: FEATURE_LABEL.get(f) ?? f, section: 'features', remove: (x) => ({ ...x, features: x.features.filter((v) => v !== f) }) });
+    const label = `${FEATURE_LABEL.get(f) ?? f}${dataset().caps.pending.has(f) ? '（準備中）' : ''}`;
+    out.push({ key: `f-${f}`, label, section: 'features', remove: (x) => ({ ...x, features: x.features.filter((v) => v !== f) }) });
   }
   if (c.newDays !== null) {
     out.push({ key: 'new', label: c.newDays === 1 ? '本日の新着' : `${c.newDays}日以内の新着`, section: 'new', remove: (x) => ({ ...x, newDays: null }) });

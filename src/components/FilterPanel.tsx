@@ -32,11 +32,12 @@ function toggled<T>(list: T[], v: T): T[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 }
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+function Chip({ on, onClick, pending = false, children }: { on: boolean; onClick: () => void; pending?: boolean; children: React.ReactNode }) {
   return (
-    <button type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={onClick}>
+    <button type="button" className={`chip${on ? ' on' : ''}${pending ? ' pending' : ''}`} aria-pressed={on} onClick={onClick}>
       {on && <Icon name="check" size={15} />}
       {children}
+      {pending && <small>準備中</small>}
     </button>
   );
 }
@@ -104,21 +105,24 @@ export function CommuteRow(props: {
 export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHistory }: Props) {
   const set = (patch: Partial<Conditions>) => onChange(normalize({ ...c, ...patch }));
   const { caps, scope } = dataset();
-  // このデータで絞り込めるこだわり条件だけを残す
-  const groups = FEATURE_GROUPS.map((g) => ({ ...g, items: g.items.filter(([id]) => caps.features.has(id)) })).filter((g) => g.items.length > 0);
+  // このデータで絞り込めるこだわり条件と、これから絞り込めるようになる条件（準備中）を出す
+  const groups = FEATURE_GROUPS.map((g) => ({ ...g, items: g.items.filter(([id]) => caps.features.has(id) || caps.pending.has(id)) })).filter(
+    (g) => g.items.length > 0,
+  );
   const popular = groups[0];
   const others = groups.slice(1);
   const otherIds = others.flatMap((g) => g.items.map(([id]) => id));
   const fixed = scope?.conditions.features ?? [];
   const hasDroom = dataset().properties.some((p) => p.source === 'droom');
   // 調べる予定の設備のうち、まだ取得が終わっていないものがある
-  const pendingScan = scope?.scanPending ?? false;
-  const [showAll, setShowAll] = useState(() => c.features.some((f) => otherIds.includes(f)));
+  const pendingScan = caps.pending.size > 0;
+  // 準備中の条件があるうちは、選んでもらいやすいように最初からすべて見せる
+  const [showAll, setShowAll] = useState(() => caps.pending.size > 0 || c.features.some((f) => otherIds.includes(f)));
 
   const featureChips = (items: [string, string][]) => (
     <div className="chips">
       {items.map(([id, label]) => (
-        <Chip key={id} on={c.features.includes(id)} onClick={() => set({ features: toggled(c.features, id) })}>
+        <Chip key={id} on={c.features.includes(id)} pending={caps.pending.has(id)} onClick={() => set({ features: toggled(c.features, id) })}>
           {label}
         </Chip>
       ))}
@@ -272,6 +276,11 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
 
       <section className="fsec" id="sec-features">
         <h3>こだわり条件</h3>
+        {pendingScan && (
+          <p className="hint">
+            「準備中」の条件も、いまのうちに選んでおけます（ふたりの条件として保存されます）。物件の情報を取得し終えた条件から、順に絞り込みに反映されます。
+          </p>
+        )}
         {popular && (
           <>
             <h4>{popular.title}</h4>
@@ -296,9 +305,7 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
           <p className="hint scope-note">
             {fixed.length > 0 && <>取得時の条件：{fixed.map((f) => FEATURE_LABEL.get(f) ?? f).join('・')}。</>}
             {fixed.includes('bt') && hasDroom && <>D-ROOM の物件は設備欄に「バス・トイレ別」の記載がないことが多いため、記載がなくても含めています。</>}
-            {pendingScan
-              ? 'ほかの設備は、取得が終わったものから順に選べるようになります。'
-              : '設備の情報は、SUUMO の検索結果と各サイトの詳細ページをもとにしています。'}
+            設備の情報は、SUUMO の検索結果と各サイトの詳細ページをもとにしています。
           </p>
         )}
       </section>

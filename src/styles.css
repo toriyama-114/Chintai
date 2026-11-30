@@ -1054,6 +1054,21 @@ h4 {
   font-weight: 700;
 }
 
+/* まだ絞り込みには効かない（物件の情報を取得中の）条件 */
+.chip.pending {
+  border-style: dashed;
+}
+
+.chip.pending small {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--line);
+  color: var(--sub);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+
 .range-row {
   display: flex;
   align-items: center;

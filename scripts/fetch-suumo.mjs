@@ -394,7 +394,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
   if (!scanOnly) {
     await save();
     log(`${dataset.properties.length.toLocaleString('ja-JP')} 部屋を保存しました → public/data/properties.json`);
-  } else if (droppedScans.length) {
+  } else if (droppedScans.length || JSON.stringify(previous.scanFeatures ?? null) !== JSON.stringify(scanList)) {
     // 設備の調査だけを進めるときも、外した分はすぐに反映する
     await save();
     await upload();
