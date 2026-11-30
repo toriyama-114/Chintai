@@ -304,6 +304,14 @@ function commuteFromParam(s: string | null): Commute | null {
   return { station, max: num(max ?? null, COMMUTE_STEPS) };
 }
 
+/** toParams が使うクエリのキー */
+const CONDITION_KEYS = ['c1', 'c2', 'ar', 'st', 'rl', 'rh', 'fee', 'ly', 'wk', 'al', 'ah', 'age', 'bt', 'sc', 'two', 'f', 'new', 'so'];
+
+/** URL のクエリに検索条件が含まれているか（物件 ID や表示の切り替えだけなら false） */
+export function hasConditionParams(q: URLSearchParams): boolean {
+  return CONDITION_KEYS.some((k) => q.has(k));
+}
+
 export function toParams(c: Conditions): URLSearchParams {
   const q = new URLSearchParams();
   if (c.commuteA) q.set('c1', commuteToParam(c.commuteA));

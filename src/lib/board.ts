@@ -24,7 +24,10 @@ export interface BoardClient {
   saveCond(query: string): Promise<void>;
 }
 
-type FetchFn = (url: string, init?: { method?: string; body?: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+type FetchFn = (
+  url: string,
+  init?: { method?: string; body?: string; keepalive?: boolean },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 const text = new TextEncoder();
 
@@ -71,7 +74,8 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
 
   // 値の削除は「null を書き込む」で行う（Realtime Database では null の書き込みが削除になる）
   async function put(path: string, value: string | null) {
-    const res = await fetchFn(`${base}${path}.json`, { method: 'PUT', body: JSON.stringify(value) });
+    // keepalive: 再読み込みやタブを閉じる直前に始めた保存も、最後まで送られるようにする
+    const res = await fetchFn(`${base}${path}.json`, { method: 'PUT', body: JSON.stringify(value), keepalive: true });
     if (!res.ok) throw new Error(`board write failed: ${res.status}`);
   }
 

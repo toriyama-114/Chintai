@@ -8,10 +8,12 @@ import { ShareSheet } from './components/ShareSheet';
 import { Sheet } from './components/Sheet';
 import { dataset, remoteStatus, truncationNote } from './data/dataset';
 import {
+  DEFAULTS,
   annotate,
   chips,
   cleared,
   fromParams,
+  hasConditionParams,
   man,
   normalize,
   search,
@@ -68,6 +70,25 @@ function buildUrl(c: Conditions, o: { view: View; ids: string[]; room: string | 
   return `${location.origin}${location.pathname}${s ? `?${s}` : ''}`;
 }
 
+/** 共有ボードの条件の控え（ボードを読めなかったときの表示用） */
+const LOCAL_COND = 'futaribeya:cond';
+
+function readLocalCond(): string | null {
+  try {
+    return localStorage.getItem(LOCAL_COND);
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalCond(query: string) {
+  try {
+    localStorage.setItem(LOCAL_COND, query);
+  } catch {
+    // 保存できなくても動作には影響しない
+  }
+}
+
 function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
@@ -88,11 +109,18 @@ export default function App() {
   const data = dataset();
   const [init] = useState(() => {
     const parsed = parseLocation();
-    // 条件なしの URL で開いたときは、共有ボードに保存された「最後に使った条件」から始める
-    const saved = initialBoard()?.cond;
-    if (saved != null && location.search === '') parsed.cond = fromParams(new URLSearchParams(saved));
+    // 共有ボードを使っているときは、そこに保存された条件が基準になる。
+    // 条件の付いた共有リンクで開いたときだけ、そのリンクの条件で表示する（その時点ではボードには保存しない）。
+    if (board() && !hasConditionParams(new URLSearchParams(location.search))) {
+      const state = initialBoard();
+      // ボードを読めなかったとき（圏外など）は、この端末に控えてある条件を使う
+      const saved = state ? state.cond : readLocalCond();
+      if (saved != null) parsed.cond = fromParams(new URLSearchParams(saved));
+    }
     return parsed;
   });
+  /** 共有ボードを使っているか */
+  const shared = board() !== null;
   const [cond, setCond] = useState<Conditions>(init.cond);
   const [view, setView] = useState<View>(init.view);
   const [sharedIds, setSharedIds] = useState<string[]>(init.ids);
@@ -137,11 +165,14 @@ export default function App() {
   const openRoom = [...stack].reverse().find((o) => o.t === 'room');
   const roomId = openRoom?.t === 'room' ? openRoom.id : null;
 
-  // 条件や開いている画面を常に URL に映す（この URL がそのまま共有リンクになる）
+  // 開いている画面を常に URL に映す。
+  // 共有ボードを使っていないときは条件も URL に映す（その URL がそのまま共有リンクになる）。
+  // 使っているときは条件を URL に残さない。残すと、再読み込みのたびに URL の古い条件が優先され、
+  // ほかの人がボードに保存した条件が反映されなくなるため。
   useEffect(() => {
     const state: HState = { stack, pushed: readHState()?.pushed };
-    history.replaceState(state, '', buildUrl(cond, { view, ids: sharedIds, room: roomId }));
-  }, [cond, view, sharedIds, stack, roomId]);
+    history.replaceState(state, '', buildUrl(shared ? DEFAULTS : cond, { view, ids: sharedIds, room: roomId }));
+  }, [cond, view, sharedIds, stack, roomId, shared]);
 
   useEffect(() => {
     document.body.classList.toggle('locked', stack.length > 0);
@@ -192,18 +223,39 @@ export default function App() {
   // 条件を変えたら、少し待ってから共有ボードに保存する（開いただけでは保存しない）
   const condQuery = toParams(cond).toString();
   const savedQuery = useRef(condQuery);
-  useEffect(() => {
+  const latestQuery = useRef(condQuery);
+  latestQuery.current = condQuery;
+
+  const saveCondNow = useCallback(() => {
     const client = board();
-    if (!client || condQuery === savedQuery.current) return;
-    const timer = window.setTimeout(() => {
-      savedQuery.current = condQuery;
-      client.saveCond(condQuery).catch(() => {
-        // 保存できなくても検索は続けられる。次に条件を変えたときにまた試す
-        savedQuery.current = '\u0000';
-      });
-    }, 1500);
+    const query = latestQuery.current;
+    if (!client || query === savedQuery.current) return;
+    savedQuery.current = query;
+    writeLocalCond(query);
+    client.saveCond(query).catch(() => {
+      // 保存できなくても検索は続けられる。次に条件を変えたときにまた試す
+      savedQuery.current = '\u0000';
+    });
+  }, []);
+
+  useEffect(() => {
+    if (condQuery === savedQuery.current) return;
+    const timer = window.setTimeout(saveCondNow, 1000);
     return () => window.clearTimeout(timer);
-  }, [condQuery]);
+  }, [condQuery, saveCondNow]);
+
+  // 保存を待っている間に再読み込みやタブの切り替えをされても、変更を取りこぼさない
+  useEffect(() => {
+    const onHide = () => {
+      if (document.hidden) saveCondNow();
+    };
+    window.addEventListener('pagehide', saveCondNow);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', saveCondNow);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [saveCondNow]);
 
   const goView = (v: View) => {
     setView(v);

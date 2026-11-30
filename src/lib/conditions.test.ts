@@ -3,7 +3,7 @@ import { dataset, fromRaw, truncationNote, type FetchScope } from '../data/datas
 import type { Property } from '../data/properties';
 import { ALL_STATIONS, LINES, WARDS, canonicalStation, lineByName } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
-import { DEFAULTS, chips, cleared, fromParams, initialCost, search, toParams, type Conditions } from './conditions';
+import { DEFAULTS, chips, cleared, fromParams, hasConditionParams, initialCost, search, toParams, type Conditions } from './conditions';
 
 // 実データが無い環境（テスト・公開サイト）ではサンプル物件が使われる
 const PROPERTIES = dataset().properties;
@@ -113,6 +113,16 @@ describe('URL との相互変換', () => {
   it('下限と上限が逆なら入れ替える', () => {
     const c = fromParams(new URLSearchParams('rl=20&rh=10'));
     expect([c.rentMin, c.rentMax]).toEqual([10, 20]);
+  });
+
+  it('URL に検索条件が含まれているかを見分ける', () => {
+    expect(hasConditionParams(new URLSearchParams(''))).toBe(false);
+    // 物件ページや表示の切り替えだけなら、条件付きとは扱わない
+    expect(hasConditionParams(new URLSearchParams('room=s1&v=fav&ids=s1.s2'))).toBe(false);
+    expect(hasConditionParams(new URLSearchParams('so=cheap'))).toBe(true);
+    expect(hasConditionParams(new URLSearchParams('room=s1&c1=渋谷'))).toBe(true);
+    // toParams が出すキーは、すべて条件として認識される
+    for (const key of toParams(full).keys()) expect(hasConditionParams(new URLSearchParams(`${key}=x`))).toBe(true);
   });
 
   it('通勤先がないのに通勤時間順が指定されたらおすすめ順に戻す', () => {
