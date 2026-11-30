@@ -26,6 +26,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # 暗号化した物件データの置き場所（data ブランチ）。鍵付きリンクで開いたときだけ復号して表示する
+          VITE_REMOTE_DATA_URL: https://raw.githubusercontent.com/${{ github.repository }}/data/properties.enc
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

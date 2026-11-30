@@ -6,7 +6,7 @@ import { PropertyCard } from './components/PropertyCard';
 import { PropertyDetail } from './components/PropertyDetail';
 import { ShareSheet } from './components/ShareSheet';
 import { Sheet } from './components/Sheet';
-import { dataset } from './data/dataset';
+import { dataset, remoteStatus, truncationNote } from './data/dataset';
 import {
   annotate,
   chips,
@@ -241,7 +241,7 @@ export default function App() {
   const unsavedShared = sharedIds.filter((id) => !favs.ids.includes(id));
   // お気に入りのうち、募集が終わるなどして今のデータに無いもの
   const goneFavs = favs.ids.filter((id) => !data.byId.has(id));
-  const truncated = data.scope?.areas.filter((a) => a.truncated) ?? [];
+  const cutNote = truncationNote(data.scope);
 
   return (
     <div className="app">
@@ -446,11 +446,15 @@ export default function App() {
           {data.source === 'suumo' && data.updatedAt ? (
             <p className="sample-note">
               SUUMOの掲載情報（{updatedLabel(data.updatedAt)} 取得・{data.properties.length.toLocaleString('ja-JP')}件）を表示しています。
-              自分たちだけで使うためのデータです。通勤時間は概算です。
-              {truncated.length > 0 && ` ${truncated.map((a) => a.name).join('・')}は件数が多く、一部だけ取得しています。`}
+              自分たちだけで使うためのデータです。{remoteStatus() === 'ok' && 'このページのリンクは鍵を持つ端末でだけ実データを表示します。'}通勤時間は概算です。
+              {cutNote && ` ${cutNote}`}
             </p>
           ) : (
-            <p className="sample-note">掲載している物件は動作確認用のサンプルデータです。通勤時間は概算です。</p>
+            <p className="sample-note">
+              {remoteStatus() === 'bad-key' && '鍵が合わないため、実データを表示できません。最新の鍵付きリンクから開き直してください。 '}
+              {remoteStatus() === 'no-data' && '実データを取得できませんでした。時間をおいて開き直してください。 '}
+              掲載している物件は動作確認用のサンプルデータです。通勤時間は概算です。
+            </p>
           )}
         </main>
       </div>

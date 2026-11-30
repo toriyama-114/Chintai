@@ -1,7 +1,8 @@
-// アプリが表示する物件データ一式。
-// ./data/properties.json（npm run fetch で作る、自分たち専用の実データ）があればそれを、
-// 無ければサンプル物件を使う。公開サイトにはこのファイルが無いので、常にサンプルになる。
+// アプリが表示する物件データ一式。次の順に探し、どれも無ければサンプル物件を使う。
+//   1. ./data/properties.json … 自分の PC で起動したとき（npm run fetch で作る実データ）
+//   2. 暗号化して GitHub に置いたデータ … 公開サイトを鍵付きリンクで開いたとき（remote.ts）
 import { FEATURE_LABEL, generateSample, type Property } from './properties';
+import { decryptJson, takeKey } from './remote';
 import { WARDS } from './stations';
 
 export interface WardInfo {
@@ -44,6 +45,14 @@ export interface Dataset {
     /** 「情報の新しさ」で絞り込める */
     newDays: boolean;
   };
+}
+
+/** 取得を途中で打ち切ったエリアがあるときの注記。無ければ空文字。エリアが多いときは件数だけを示す。 */
+export function truncationNote(scope: FetchScope | null): string {
+  const cut = scope?.areas.filter((a) => a.truncated) ?? [];
+  if (!scope || cut.length === 0) return '';
+  const who = cut.length <= 3 ? `${cut.map((a) => a.name).join('・')}は` : `${scope.areas.length}エリア中${cut.length}エリアは`;
+  return `${who}件数が多く、一部だけ取得しています。`;
 }
 
 const WARD_ORDER = new Map(WARDS.map((w, i) => [w.name, i]));
@@ -135,16 +144,60 @@ export function setDataset(d: Dataset) {
   current = d;
 }
 
-/** 起動時に 1 回だけ呼ぶ。実データがあれば読み込み、無ければサンプルのまま。 */
-export async function loadDataset(): Promise<Dataset> {
+/**
+ * リモートのデータの読み込み結果。
+ *   'none'    … 鍵が無い、またはリモートのデータを使わない環境
+ *   'ok'      … 復号して表示している
+ *   'bad-key' … 鍵が合わない（鍵が作り直された、リンクが欠けている など）
+ *   'no-data' … 暗号化データを取得できなかった
+ */
+export type RemoteStatus = 'none' | 'ok' | 'bad-key' | 'no-data';
+
+let remote: RemoteStatus = 'none';
+export const remoteStatus = () => remote;
+
+function isRaw(v: unknown): v is RawDataset {
+  const raw = v as RawDataset | null;
+  return Boolean(raw) && Array.isArray(raw!.properties) && raw!.properties.length > 0;
+}
+
+async function loadLocal(): Promise<boolean> {
   try {
     const res = await fetch(`${import.meta.env.BASE_URL}data/properties.json`, { cache: 'no-store' });
-    if (res.ok && (res.headers.get('content-type') ?? '').includes('json')) {
-      const raw = (await res.json()) as RawDataset;
-      if (Array.isArray(raw.properties) && raw.properties.length > 0) setDataset(fromRaw(raw));
-    }
+    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return false;
+    const raw: unknown = await res.json();
+    if (!isRaw(raw)) return false;
+    setDataset(fromRaw(raw));
+    return true;
   } catch {
-    // 公開サイトなど、実データが無い環境ではサンプルを使う
+    return false;
   }
+}
+
+async function loadRemote(url: string, key: string): Promise<RemoteStatus> {
+  let data: ArrayBuffer;
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return 'no-data';
+    data = await res.arrayBuffer();
+  } catch {
+    return 'no-data';
+  }
+  try {
+    const raw = await decryptJson(data, key);
+    if (!isRaw(raw)) return 'bad-key';
+    setDataset(fromRaw(raw));
+    return 'ok';
+  } catch {
+    return 'bad-key';
+  }
+}
+
+/** 起動時に 1 回だけ呼ぶ。実データがあれば読み込み、無ければサンプルのまま。 */
+export async function loadDataset(): Promise<Dataset> {
+  // 鍵は先に取り出しておく（URL の # 以降から消すため）
+  const key = takeKey();
+  const url = import.meta.env.VITE_REMOTE_DATA_URL as string | undefined;
+  if (!(await loadLocal()) && url && key) remote = await loadRemote(url, key);
   return dataset();
 }

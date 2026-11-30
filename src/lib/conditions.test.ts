@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dataset, fromRaw } from '../data/dataset';
+import { dataset, fromRaw, truncationNote, type FetchScope } from '../data/dataset';
 import type { Property } from '../data/properties';
 import { ALL_STATIONS, LINES, WARDS, canonicalStation, lineByName } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
@@ -289,5 +289,26 @@ describe('実データ', () => {
       ['礼金', 0],
     ]);
     expect(search({ ...DEFAULTS, features: ['nokey'] }, list)).toHaveLength(2);
+  });
+});
+
+describe('取得を打ち切ったエリアの注記', () => {
+  const scope = (flags: boolean[]): FetchScope => ({
+    areas: flags.map((truncated, i) => ({ name: `エリア${i + 1}`, pages: 1, total: 100, truncated })),
+    conditions: { rentMin: null, rentMax: null, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: [] },
+  });
+
+  it('打ち切りが無ければ何も出さない', () => {
+    expect(truncationNote(null)).toBe('');
+    expect(truncationNote(scope([false, false]))).toBe('');
+  });
+
+  it('少なければエリア名を並べる', () => {
+    expect(truncationNote(scope([true, false, true]))).toBe('エリア1・エリア3は件数が多く、一部だけ取得しています。');
+  });
+
+  it('多ければ件数だけにする', () => {
+    const flags = Array.from({ length: 23 }, (_, i) => i !== 0);
+    expect(truncationNote(scope(flags))).toBe('23エリア中22エリアは件数が多く、一部だけ取得しています。');
   });
 });

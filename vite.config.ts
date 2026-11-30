@@ -7,5 +7,10 @@ import { suumoApi } from './scripts/suumo/api-plugin.mjs';
 export default defineConfig({
   base: './',
   plugins: [react(), suumoApi()],
-  server: { port: 5173, strictPort: true },
+  server: {
+    port: 5173,
+    strictPort: true,
+    // 鍵や取得設定を、開発サーバー経由で読み出せないようにする（--lan で他の端末に開放したときのため）
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', 'data.key', 'remote-link.txt', 'fetch.config.json'] },
+  },
 });

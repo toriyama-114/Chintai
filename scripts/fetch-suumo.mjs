@@ -196,8 +196,20 @@ export async function fetchAll({ maxPages, areas: onlyAreas } = {}) {
   await writeFile(tmp, JSON.stringify(dataset));
   await rename(tmp, DATA_PATH);
   log(`${dataset.properties.length.toLocaleString('ja-JP')} 部屋を保存しました → public/data/properties.json`);
-  for (const s of scope.filter((x) => x.truncated)) {
-    log(`注意: ${s.name} は ${pageLimit} ページで打ち切りました。条件を絞るか maxPagesPerArea を増やしてください。`);
+  const cut = scope.filter((x) => x.truncated);
+  if (cut.length > 0) {
+    const names = cut.length <= 5 ? cut.map((x) => x.name).join('・') : `${scope.length} エリア中 ${cut.length} エリア`;
+    log(`注意: ${names} は ${pageLimit} ページで打ち切りました。条件を絞るか maxPagesPerArea を増やしてください。`);
+  }
+
+  // リモート閲覧用に、暗号化して GitHub に置く（fetch.config.json で "publish": true のとき）
+  if (config.publish && !maxPages && !onlyAreas) {
+    const { publishData } = await import('./publish-data.mjs');
+    try {
+      await publishData();
+    } catch (err) {
+      log(`アップロードに失敗しました（取得したデータは保存済みです）: ${err?.message ?? err}`);
+    }
   }
   return dataset;
 }
