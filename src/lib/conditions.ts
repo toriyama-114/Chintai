@@ -1,7 +1,8 @@
 // 検索条件: 型・既定値・URL との相互変換・絞り込み・並び替え。
 // 条件はすべて URL のクエリに載るので、URL を送るだけで同じ検索結果を共有できる。
-import { COST_FEATURES, FEATURE_LABEL, PROPERTIES, type BuildingType, type Layout, type Property } from '../data/properties';
-import { isStation, WARD_BY_NAME } from '../data/stations';
+import { dataset } from '../data/dataset';
+import { COST_FEATURES, FEATURE_LABEL, type BuildingType, type Layout, type Property } from '../data/properties';
+import { canonicalStation, isStation } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
 
 export type SortKey = 'rec' | 'cheap' | 'pricey' | 'wide' | 'newer' | 'near' | 'fresh' | 'commute' | 'fair';
@@ -30,14 +31,12 @@ export interface Conditions {
   age: number | null;
   types: BuildingType[];
   structures: StructGroup[];
-  /** 二人入居可の物件だけ（既定 ON） */
+  /** 二人入居不可の物件を除く（既定 ON）。可否がまだ分からない物件は残す */
   twoOnly: boolean;
   features: string[];
   newDays: number | null;
   commuteA: Commute | null;
   commuteB: Commute | null;
-  /** 家賃のうち A さんが負担する割合（%） */
-  split: number;
   sort: SortKey;
 }
 
@@ -59,7 +58,6 @@ export const DEFAULTS: Conditions = {
   newDays: null,
   commuteA: null,
   commuteB: null,
-  split: 50,
   sort: 'rec',
 };
 
@@ -130,8 +128,19 @@ export function ageLabel(age: number): string {
   return age === 0 ? '新築' : `築${age}年`;
 }
 
-export function monthsLabel(m: number): string {
-  return m === 0 ? 'なし' : `${m}ヶ月`;
+/** 敷金・礼金（円）→「14.8万円」「なし」 */
+export function depositLabel(amount: number): string {
+  return amount === 0 ? 'なし' : `${man(amount)}万円`;
+}
+
+export function floorLabel(p: Property): string {
+  if (p.type === 'house') return `${p.floors}階建`;
+  if (p.floor === null) return '階数不明';
+  return p.floor < 0 ? `地下${-p.floor}階` : `${p.floor}階`;
+}
+
+export function accessLabel(a: Property['access'][number]): string {
+  return a.bus ? `バス＋徒歩${a.walk}分` : `徒歩${a.walk}分`;
 }
 
 // ---- 検索 ----
@@ -148,7 +157,8 @@ export function commuteMinutes(p: Property, station: string): number {
   const times = travelTimesFrom(station);
   let best = Infinity;
   for (const acc of p.access) {
-    const t = times.get(acc.station);
+    // 物件データの駅名は表記がゆれるので、路線網の駅名に直してから引く
+    const t = times.get(canonicalStation(acc.station) ?? '');
     if (t !== undefined && t + acc.walk < best) best = t + acc.walk;
   }
   return best;
@@ -164,7 +174,7 @@ export function annotate(p: Property, c: Conditions): Hit {
 
 function matches(h: Hit, c: Conditions, layoutSet: Set<Layout> | null, structSet: Set<string> | null): boolean {
   const p = h.p;
-  if (c.twoOnly && !p.twoOk) return false;
+  if (c.twoOnly && p.twoOk === false) return false;
 
   if (c.areas.length || c.stations.length) {
     const inArea = c.areas.includes(p.ward);
@@ -182,8 +192,8 @@ function matches(h: Hit, c: Conditions, layoutSet: Set<Layout> | null, structSet
   if (c.areaMax !== null && p.area > c.areaMax) return false;
   if (c.age !== null && p.age > c.age) return false;
   if (c.types.length && !c.types.includes(p.type)) return false;
-  if (structSet && !structSet.has(p.structure)) return false;
-  if (c.newDays !== null && p.daysAgo >= c.newDays) return false;
+  if (structSet && !(p.structure && structSet.has(p.structure))) return false;
+  if (c.newDays !== null && (p.daysAgo === null || p.daysAgo >= c.newDays)) return false;
   for (const f of c.features) if (!p.features.includes(f)) return false;
 
   if (c.commuteA?.max != null && (h.a ?? Infinity) > c.commuteA.max) return false;
@@ -196,7 +206,7 @@ function recommendScore(h: Hit): number {
   let s = p.score;
   if (p.twoOk) s += 0.5;
   if (p.layout.endsWith('LDK')) s += 0.15;
-  s -= p.daysAgo / 200;
+  s -= (p.daysAgo ?? 30) / 200;
   const commute = (h.a ?? 0) + (h.b ?? 0);
   s -= commute / 60;
   if (h.a !== null && h.b !== null) s -= Math.abs(h.a - h.b) / 120;
@@ -219,7 +229,7 @@ export function sortHits(hits: Hit[], sort: SortKey): Hit[] {
     case 'near':
       return by((h) => h.p.access[0].walk);
     case 'fresh':
-      return by((h) => h.p.daysAgo);
+      return by((h) => h.p.daysAgo ?? 9999);
     case 'commute':
       return by(totalCommute);
     case 'fair':
@@ -229,7 +239,7 @@ export function sortHits(hits: Hit[], sort: SortKey): Hit[] {
   }
 }
 
-export function search(c: Conditions, list: Property[] = PROPERTIES): Hit[] {
+export function search(c: Conditions, list: Property[] = dataset().properties): Hit[] {
   const layoutSet = c.layouts.length
     ? new Set(LAYOUT_OPTIONS.filter((o) => c.layouts.includes(o.id)).flatMap((o) => o.match))
     : null;
@@ -244,19 +254,7 @@ export function search(c: Conditions, list: Property[] = PROPERTIES): Hit[] {
   return sortHits(hits, c.sort);
 }
 
-// ---- 家賃の負担 ----
-
-export interface Share {
-  a: number;
-  b: number;
-}
-
-/** 賃料＋管理費をふたりの負担割合で分ける（100円単位） */
-export function splitRent(p: Property, split: number): Share {
-  const total = p.rent + p.fee;
-  const a = Math.round((total * split) / 100 / 100) * 100;
-  return { a, b: total - a };
-}
+// ---- 費用 ----
 
 export interface InitialCost {
   items: [label: string, amount: number][];
@@ -266,8 +264,8 @@ export interface InitialCost {
 /** 契約時にかかる費用の目安 */
 export function initialCost(p: Property): InitialCost {
   const items: [string, number][] = [
-    ['敷金', p.rent * p.deposit],
-    ['礼金', p.rent * p.keyMoney],
+    ['敷金', p.deposit],
+    ['礼金', p.keyMoney],
     ['仲介手数料（賃料1ヶ月＋税）', Math.round(p.rent * 1.1)],
     ['前家賃（1ヶ月分）', p.rent + p.fee],
     ['保証会社利用料（総賃料の50%）', Math.round(((p.rent + p.fee) * 0.5) / 100) * 100],
@@ -310,7 +308,6 @@ export function toParams(c: Conditions): URLSearchParams {
   if (c.rentMin !== null) q.set('rl', String(c.rentMin));
   if (c.rentMax !== null) q.set('rh', String(c.rentMax));
   if (c.inclFee) q.set('fee', '1');
-  if (c.split !== 50) q.set('sp', String(c.split));
   if (c.layouts.length) q.set('ly', join(c.layouts));
   if (c.walk !== null) q.set('wk', String(c.walk));
   if (c.areaMin !== null) q.set('al', String(c.areaMin));
@@ -326,11 +323,12 @@ export function toParams(c: Conditions): URLSearchParams {
 }
 
 export function fromParams(q: URLSearchParams): Conditions {
+  const wards = new Set(dataset().wards.map((w) => w.name));
   const c: Conditions = {
     ...DEFAULTS,
     commuteA: commuteFromParam(q.get('c1')),
     commuteB: commuteFromParam(q.get('c2')),
-    areas: splitList(q.get('ar')).filter((a) => WARD_BY_NAME.has(a)),
+    areas: splitList(q.get('ar')).filter((a) => wards.has(a)),
     stations: splitList(q.get('st')).filter(isStation),
     rentMin: num(q.get('rl'), RENT_STEPS),
     rentMax: num(q.get('rh'), RENT_STEPS),
@@ -346,8 +344,6 @@ export function fromParams(q: URLSearchParams): Conditions {
     features: splitList(q.get('f')).filter((f) => FEATURE_LABEL.has(f)),
     newDays: num(q.get('new'), NEW_STEPS),
   };
-  const sp = num(q.get('sp'));
-  if (sp !== null && sp >= 10 && sp <= 90) c.split = Math.round(sp / 5) * 5;
   const so = q.get('so') as SortKey | null;
   if (so && SORT_KEYS.includes(so)) c.sort = so;
   return normalize(c);
@@ -437,7 +433,10 @@ export function chips(c: Conditions): Chip[] {
     const label = STRUCT_OPTIONS.find((o) => o.id === s)!.label;
     out.push({ key: `sc-${s}`, label, section: 'building', remove: (x) => ({ ...x, structures: x.structures.filter((v) => v !== s) }) });
   }
-  if (c.twoOnly) out.push({ key: 'two', label: '二人入居可', section: 'two', remove: (x) => ({ ...x, twoOnly: false }) });
+  if (c.twoOnly) {
+    const label = dataset().caps.twoOkComplete ? '二人入居可' : '二人入居不可を除く';
+    out.push({ key: 'two', label, section: 'two', remove: (x) => ({ ...x, twoOnly: false }) });
+  }
   for (const f of c.features) {
     if (COST_FEATURES.some(([id]) => id === f)) continue;
     out.push({ key: `f-${f}`, label: FEATURE_LABEL.get(f) ?? f, section: 'features', remove: (x) => ({ ...x, features: x.features.filter((v) => v !== f) }) });
@@ -448,7 +447,7 @@ export function chips(c: Conditions): Chip[] {
   return out;
 }
 
-/** すべての絞り込みを解除する（負担割合と並び順は残す） */
+/** すべての絞り込みを解除する（並び順は残す） */
 export function cleared(c: Conditions): Conditions {
-  return { ...DEFAULTS, split: c.split, sort: c.sort === 'commute' || c.sort === 'fair' ? 'rec' : c.sort };
+  return { ...DEFAULTS, sort: c.sort === 'commute' || c.sort === 'fair' ? 'rec' : c.sort };
 }

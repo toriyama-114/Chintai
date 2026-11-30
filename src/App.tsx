@@ -6,7 +6,7 @@ import { PropertyCard } from './components/PropertyCard';
 import { PropertyDetail } from './components/PropertyDetail';
 import { ShareSheet } from './components/ShareSheet';
 import { Sheet } from './components/Sheet';
-import { PROPERTY_BY_ID } from './data/properties';
+import { dataset } from './data/dataset';
 import {
   annotate,
   chips,
@@ -51,10 +51,11 @@ function readHState(): HState | null {
 
 function parseLocation() {
   const q = new URLSearchParams(location.search);
-  const ids = (q.get('ids') ?? '').split('.').filter((id) => PROPERTY_BY_ID.has(id));
+  const { byId } = dataset();
+  const ids = (q.get('ids') ?? '').split('.').filter((id) => byId.has(id));
   const room = q.get('room');
   const view: View = ids.length ? 'shared' : q.get('v') === 'fav' ? 'fav' : 'search';
-  return { cond: fromParams(q), ids, view, room: room && PROPERTY_BY_ID.has(room) ? room : null };
+  return { cond: fromParams(q), ids, view, room: room && byId.has(room) ? room : null };
 }
 
 function buildUrl(c: Conditions, o: { view: View; ids: string[]; room: string | null }): string {
@@ -77,7 +78,13 @@ function useMedia(query: string): boolean {
   return matches;
 }
 
+function updatedLabel(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 export default function App() {
+  const data = dataset();
   const [init] = useState(parseLocation);
   const [cond, setCond] = useState<Conditions>(init.cond);
   const [view, setView] = useState<View>(init.view);
@@ -157,12 +164,12 @@ export default function App() {
     (ids: string[]): Hit[] =>
       sortHits(
         ids.flatMap((id) => {
-          const p = PROPERTY_BY_ID.get(id);
+          const p = data.byId.get(id);
           return p ? [annotate(p, cond)] : [];
         }),
         cond.sort,
       ),
-    [cond],
+    [cond, data],
   );
 
   const list = useMemo(
@@ -189,7 +196,8 @@ export default function App() {
   const shareCurrent = () => {
     if (view === 'search') open({ t: 'share', kind: 'search' });
     else if (view === 'fav') {
-      if (favs.ids.length) open({ t: 'share', kind: 'list', ids: favs.ids });
+      const ids = favs.ids.filter((id) => data.byId.has(id));
+      if (ids.length) open({ t: 'share', kind: 'list', ids });
       else setToast('お気に入りに追加した部屋をまとめて共有できます');
     } else open({ t: 'share', kind: 'list', ids: sharedIds });
   };
@@ -201,7 +209,7 @@ export default function App() {
 
   const shareInfo = (o: ShareTarget) => {
     if (o.kind === 'room') {
-      const p = PROPERTY_BY_ID.get(o.id);
+      const p = data.byId.get(o.id);
       const acc = p?.access[0];
       return {
         heading: 'この部屋を共有',
@@ -231,6 +239,9 @@ export default function App() {
   const sorts = sortOptions(cond);
   const shown = list.slice(0, limit);
   const unsavedShared = sharedIds.filter((id) => !favs.ids.includes(id));
+  // お気に入りのうち、募集が終わるなどして今のデータに無いもの
+  const goneFavs = favs.ids.filter((id) => !data.byId.has(id));
+  const truncated = data.scope?.areas.filter((a) => a.truncated) ?? [];
 
   return (
     <div className="app">
@@ -322,11 +333,19 @@ export default function App() {
             <div className="page-head">
               <h1>お気に入り</h1>
               <p>この端末に保存されています。リストごとパートナーに共有できます。</p>
-              {favs.ids.length > 0 && (
+              {list.length > 0 && (
                 <button type="button" className="btn primary small" onClick={shareCurrent}>
                   <Icon name="share" size={18} />
                   このリストを共有
                 </button>
+              )}
+              {goneFavs.length > 0 && (
+                <p className="gone-note">
+                  {goneFavs.length}件は募集が終わったか、取得範囲から外れたため表示できません。
+                  <button type="button" className="link-btn" onClick={() => favs.removeMany(goneFavs)}>
+                    リストから外す
+                  </button>
+                </p>
               )}
             </div>
           )}
@@ -424,7 +443,15 @@ export default function App() {
             </>
           )}
 
-          <p className="sample-note">掲載している物件は動作確認用のサンプルデータです。通勤時間は概算です。</p>
+          {data.source === 'suumo' && data.updatedAt ? (
+            <p className="sample-note">
+              SUUMOの掲載情報（{updatedLabel(data.updatedAt)} 取得・{data.properties.length.toLocaleString('ja-JP')}件）を表示しています。
+              自分たちだけで使うためのデータです。通勤時間は概算です。
+              {truncated.length > 0 && ` ${truncated.map((a) => a.name).join('・')}は件数が多く、一部だけ取得しています。`}
+            </p>
+          ) : (
+            <p className="sample-note">掲載している物件は動作確認用のサンプルデータです。通勤時間は概算です。</p>
+          )}
         </main>
       </div>
 
@@ -455,7 +482,7 @@ export default function App() {
             );
           }
           case 'room': {
-            const p = PROPERTY_BY_ID.get(o.id);
+            const p = data.byId.get(o.id);
             if (!p) return null;
             return (
               <PropertyDetail
@@ -465,7 +492,6 @@ export default function App() {
                 fav={favs.ids.includes(p.id)}
                 onFav={() => toggleFav(p.id)}
                 onShare={() => open({ t: 'share', kind: 'room', id: p.id })}
-                onSplit={(split) => change({ ...cond, split })}
                 onPickCommute={(who) => open({ t: 'commute', who })}
                 onClose={close}
               />

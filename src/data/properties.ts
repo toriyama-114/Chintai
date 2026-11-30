@@ -1,6 +1,6 @@
-// 物件データ。
-// 実在の不動産情報ではなく、駅・エリアの相場感をもとに決定的（毎回同じ結果）に生成するサンプルデータ。
-// 実データに差し替えるときは、この Property 型の配列を返すようにすればアプリ側は変更不要。
+// 物件の型と、こだわり条件の定義、サンプル物件の生成。
+// 実データ（npm run fetch で取得したもの）が無いときだけ、駅・エリアの相場感をもとに
+// 決定的（毎回同じ結果）に生成したサンプル物件を使う。読み込みは dataset.ts。
 import { ALL_STATIONS, STATION_LINES, STATION_WARD, WARD_BY_NAME } from './stations';
 
 export const NOW_YEAR = 2026;
@@ -10,15 +10,22 @@ export type BuildingType = 'mansion' | 'apartment' | 'house';
 export type Structure = 'RC' | 'SRC' | '鉄骨' | '軽量鉄骨' | '木造';
 
 export interface Access {
-  /** 路線ID */
+  /** 路線名（「東急東横線」など） */
   line: string;
   station: string;
-  /** 駅徒歩（分） */
+  /** 駅までの分数。バス便ならバス＋徒歩の合計 */
   walk: number;
+  bus?: boolean;
 }
 
 export interface Property {
   id: string;
+  source: 'sample' | 'suumo';
+  /** 掲載元の物件ページ */
+  url?: string;
+  /** 間取り図・外観の画像 URL */
+  plan?: string | null;
+  image?: string | null;
   name: string;
   room: string;
   ward: string;
@@ -29,25 +36,30 @@ export interface Property {
   rent: number;
   /** 管理費・共益費（円） */
   fee: number;
-  /** 敷金（ヶ月） */
+  /** 敷金（円） */
   deposit: number;
-  /** 礼金（ヶ月） */
+  /** 礼金（円） */
   keyMoney: number;
+  /** 絞り込み用の間取り区分 */
   layout: Layout;
+  /** 表示用の間取り（「1SLDK」など） */
+  layoutLabel: string;
   /** 専有面積（㎡） */
   area: number;
   /** 築年数（0 = 新築） */
   age: number;
   type: BuildingType;
-  structure: Structure;
-  floor: number;
+  /** 構造。分からなければ null */
+  structure: string | null;
+  floor: number | null;
   floors: number;
-  direction: string;
-  twoOk: boolean;
-  /** こだわり条件のID */
+  direction: string | null;
+  /** 二人入居の可否。まだ確認できていなければ null */
+  twoOk: boolean | null;
+  /** 当てはまると分かっている、こだわり条件のID */
   features: string[];
-  /** 情報公開からの日数 */
-  daysAgo: number;
+  /** 掲載（実データでは初めて見つけた日）からの日数。分からなければ null */
+  daysAgo: number | null;
   /** おすすめ順の基礎点（0〜1） */
   score: number;
 }
@@ -147,7 +159,7 @@ const NAME_MANSION = ['レジデンス', 'パレス', 'グラン', 'ヴィラ', 
 const NAME_APARTMENT = ['コーポ', 'ハイツ', 'メゾン', 'フラット', 'ハイム', 'ソレイユ'];
 const NAME_SUFFIX = ['', '', '', 'Ⅱ', '東', '南', 'ガーデン', 'プレイス', 'ヒルズ', 'アネックス'];
 
-function generate(): Property[] {
+export function generateSample(): Property[] {
   const r = rng(20261130);
   const chance = (p: number) => r() < p;
   const out: Property[] = [];
@@ -195,8 +207,8 @@ function generate(): Property[] {
             ? Math.round((4000 + area * 110 + r() * 4000) / 1000) * 1000
             : Math.round((2000 + r() * 3500) / 500) * 500;
 
-      const deposit = weighted(r, [[0, 25], [1, 60], [2, 15]]);
-      const keyMoney = weighted(r, [[0, 30], [1, 55], [2, 15]]);
+      const deposit = rent * weighted(r, [[0, 25], [1, 60], [2, 15]]);
+      const keyMoney = rent * weighted(r, [[0, 30], [1, 55], [2, 15]]);
 
       const multiRoom = Number(layout[0]) >= 2 || layout.endsWith('LDK');
       const twoOk = area >= 30 ? chance(multiRoom ? 0.9 : 0.75) : area >= 25 ? chance(0.4) : chance(0.06);
@@ -247,14 +259,14 @@ function generate(): Property[] {
       if (keyMoney === 0) f.add('nokey');
 
       const primary = lines[Math.floor(r() * lines.length)];
-      const access: Access[] = [{ line: primary.id, station, walk }];
+      const access: Access[] = [{ line: primary.short, station, walk }];
       if (chance(0.38)) {
         // 同じ路線の隣駅も徒歩圏内とする
         const i = primary.stations.indexOf(station);
         const j = i + (chance(0.5) ? 1 : -1);
         const neighbor = primary.stations[j];
         const walk2 = walk + 4 + Math.floor(r() * 8);
-        if (neighbor && neighbor !== station && walk2 <= 25) access.push({ line: primary.id, station: neighbor, walk: walk2 });
+        if (neighbor && neighbor !== station && walk2 <= 25) access.push({ line: primary.short, station: neighbor, walk: walk2 });
       }
 
       const brand = type === 'apartment' ? NAME_APARTMENT : NAME_MANSION;
@@ -265,6 +277,7 @@ function generate(): Property[] {
 
       out.push({
         id: `r${out.length.toString(36)}`,
+        source: 'sample',
         name,
         room: type === 'house' ? '' : `${floor}0${1 + Math.floor(r() * 6)}`,
         ward: ward.name,
@@ -275,6 +288,7 @@ function generate(): Property[] {
         deposit,
         keyMoney,
         layout,
+        layoutLabel: layout === '1R' ? 'ワンルーム' : layout,
         area,
         age,
         type,
@@ -291,6 +305,3 @@ function generate(): Property[] {
   }
   return out;
 }
-
-export const PROPERTIES: Property[] = generate();
-export const PROPERTY_BY_ID = new Map(PROPERTIES.map((p) => [p.id, p]));

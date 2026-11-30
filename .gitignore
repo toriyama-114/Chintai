@@ -5,3 +5,7 @@ dist
 
 # Claude Code のローカル設定
 .claude/settings.local.json
+
+# 自分たち専用の物件データと取得設定（公開リポジトリには載せない）
+public/data/
+fetch.config.json

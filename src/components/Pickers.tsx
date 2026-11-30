@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { PROPERTIES } from '../data/properties';
-import { ALL_STATIONS, LINES, POPULAR_STATIONS, STATION_LINES, WARDS, WARD_GROUPS } from '../data/stations';
+import { dataset } from '../data/dataset';
+import { ALL_STATIONS, LINES, POPULAR_STATIONS, STATION_LINES } from '../data/stations';
 import { WHO_LABEL, type Conditions, type Who } from '../lib/conditions';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
@@ -8,9 +8,6 @@ import { Sheet } from './Sheet';
 function toggled<T>(list: T[], v: T): T[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 }
-
-const WARD_COUNT = new Map<string, number>();
-for (const p of PROPERTIES) WARD_COUNT.set(p.ward, (WARD_COUNT.get(p.ward) ?? 0) + 1);
 
 interface BrowserProps {
   selected: string[];
@@ -133,6 +130,8 @@ export function LocationPicker(props: {
   const { c, onChange } = props;
   const [tab, setTab] = useState(props.tab);
   const total = c.areas.length + c.stations.length;
+  const wards = dataset().wards;
+  const groups = [...new Set(wards.map((w) => w.group))];
 
   return (
     <Sheet
@@ -161,15 +160,15 @@ export function LocationPicker(props: {
       </div>
 
       {tab === 'area' ? (
-        WARD_GROUPS.map((group) => (
+        groups.map((group) => (
           <div key={group}>
             <h4>{group}</h4>
             <div className="ward-grid">
-              {WARDS.filter((w) => w.group === group).map((w) => (
+              {wards.filter((w) => w.group === group).map((w) => (
                 <label key={w.name} className={c.areas.includes(w.name) ? 'ward on' : 'ward'}>
                   <input type="checkbox" checked={c.areas.includes(w.name)} onChange={() => onChange({ ...c, areas: toggled(c.areas, w.name) })} />
                   <span>{w.name}</span>
-                  <small>{WARD_COUNT.get(w.name) ?? 0}</small>
+                  <small>{w.count}</small>
                 </label>
               ))}
             </div>

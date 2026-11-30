@@ -1,20 +1,19 @@
-import { FEATURE_GROUPS, TYPE_LABEL, type Property } from '../data/properties';
+import { FEATURE_GROUPS, NOW_YEAR, TYPE_LABEL, type Property } from '../data/properties';
 import {
   ageLabel,
   annotate,
+  depositLabel,
+  floorLabel,
   initialCost,
   man,
-  monthsLabel,
-  splitRent,
   yen,
   WHO_LABEL,
   type Conditions,
   type Who,
 } from '../lib/conditions';
-import { NOW_YEAR } from '../data/properties';
-import { FloorPlan } from './FloorPlan';
+import { useDetail } from '../lib/detail';
 import { Icon } from './Icon';
-import { AccessLine } from './PropertyCard';
+import { AccessLine, PlanImage } from './PropertyCard';
 import { Sheet } from './Sheet';
 
 interface Props {
@@ -23,20 +22,28 @@ interface Props {
   fav: boolean;
   onFav: () => void;
   onShare: () => void;
-  onSplit: (split: number) => void;
   onPickCommute: (who: Who) => void;
   onClose: () => void;
 }
 
-function listedLabel(daysAgo: number): string {
-  if (daysAgo === 0) return '本日公開';
-  return `${daysAgo}日前に公開`;
+function listedLabel(p: Property): string | null {
+  if (p.daysAgo === null) return null;
+  if (p.source === 'suumo') return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
+  return p.daysAgo === 0 ? '本日公開' : `${p.daysAgo}日前に公開`;
 }
 
-export function PropertyDetail({ p, c, fav, onFav, onShare, onSplit, onPickCommute, onClose }: Props) {
+export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClose }: Props) {
   const hit = annotate(p, c);
-  const share = splitRent(p, c.split);
   const cost = initialCost(p);
+  const state = useDetail(p);
+  const detail = state.status === 'ready' ? state.detail : null;
+  const real = p.source === 'suumo';
+
+  const twoOk = detail?.twoOk ?? p.twoOk;
+  const features = new Set([...p.features, ...(detail?.features ?? [])]);
+  const structure = detail?.structure ?? p.structure;
+  const direction = detail?.direction ?? p.direction;
+  const listed = listedLabel(p);
 
   const commuteRow = (who: Who, station: string | undefined, minutes: number | null, max: number | null | undefined) => {
     const cls = who.toLowerCase();
@@ -49,21 +56,38 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onSplit, onPickCommu
         </button>
       );
     }
-    const over = max != null && minutes > max;
+    const known = Number.isFinite(minutes);
+    const over = known && max != null && minutes > max;
     return (
       <div className="commute-bar">
         <div className="commute-bar-head">
           <span className={`who-badge ${cls}`}>{who}</span>
           <span className="commute-dest">{station}駅まで</span>
-          <b>{Number.isFinite(minutes) ? `約${minutes}分` : '—'}</b>
+          <b>{known ? `約${minutes}分` : '不明'}</b>
         </div>
-        <div className="bar">
-          <i className={cls} style={{ width: `${Math.min(100, (minutes / 75) * 100)}%` }} />
-        </div>
+        {known ? (
+          <div className="bar">
+            <i className={cls} style={{ width: `${Math.min(100, (minutes / 75) * 100)}%` }} />
+          </div>
+        ) : (
+          <p className="hint">最寄り駅がこのアプリの路線データに無いため、計算できません。</p>
+        )}
         {over && <p className="warn">設定した上限（{max}分）を超えています</p>}
       </div>
     );
   };
+
+  const extra: [string, string | null | undefined][] = [
+    ['条件', detail?.conditions],
+    ['間取り詳細', detail?.layoutDetail],
+    ['契約期間', detail?.contract],
+    ['保証会社', detail?.guarantee],
+    ['ほか初期費用', detail?.otherInitial],
+    ['ほか諸費用', detail?.otherCosts],
+    ['駐車場', detail?.parking],
+    ['備考', detail?.notes],
+    ['情報更新日', detail?.updated],
+  ];
 
   return (
     <Sheet
@@ -84,14 +108,18 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onSplit, onPickCommu
     >
       <div className="detail">
         <div className="detail-plan">
-          <FloorPlan p={p} />
-          <span className="plan-note">間取りイメージ</span>
+          <PlanImage p={p} />
+          {!p.plan && !p.image && <span className="plan-note">間取りイメージ</span>}
         </div>
 
         <div className="detail-title">
           <div className="badges">
-            {p.daysAgo <= 3 && <span className="new-badge static">NEW</span>}
-            {p.twoOk ? <span className="tag-two">二人入居可</span> : <span className="tag-warn">二人入居は要相談</span>}
+            {p.daysAgo !== null && p.daysAgo <= 3 && <span className="new-badge static">NEW</span>}
+            {twoOk === true && <span className="tag-two">二人入居可</span>}
+            {twoOk === false && <span className="tag-warn">二人入居不可</span>}
+            {twoOk === null && (
+              <span className="tag-plain">{state.status === 'loading' ? '二人入居：確認中…' : '二人入居：要確認'}</span>
+            )}
             <span className="tag-plain">{TYPE_LABEL[p.type]}</span>
           </div>
           <h3>
@@ -104,34 +132,16 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onSplit, onPickCommu
             <small>管理費・共益費 {yen(p.fee)}</small>
           </p>
           <p className="dep-line">
-            敷金 {monthsLabel(p.deposit)} ／ 礼金 {monthsLabel(p.keyMoney)}
+            敷金 {depositLabel(p.deposit)} ／ 礼金 {depositLabel(p.keyMoney)}
           </p>
         </div>
 
-        <section className="box">
-          <h4>ふたりの家賃負担（月額・管理費込み）</h4>
-          <div className="split-result">
-            <div className="a">
-              <span>Aさん {c.split}%</span>
-              <b>{share.a.toLocaleString('ja-JP')}円</b>
-            </div>
-            <div className="b">
-              <span>Bさん {100 - c.split}%</span>
-              <b>{share.b.toLocaleString('ja-JP')}円</b>
-            </div>
-          </div>
-          <input
-            className="split-range"
-            type="range"
-            min={30}
-            max={70}
-            step={5}
-            value={c.split}
-            aria-label="Aさんの負担割合"
-            style={{ ['--pos' as string]: `${((c.split - 30) / 40) * 100}%` }}
-            onChange={(e) => onSplit(Number(e.target.value))}
-          />
-        </section>
+        {p.url && (
+          <a className="btn ghost source-link" href={p.url} target="_blank" rel="noopener noreferrer">
+            SUUMOで写真・詳細を見る
+            <Icon name="right" size={16} />
+          </a>
+        )}
 
         <section className="box">
           <h4>ふたりの通勤時間</h4>
@@ -144,36 +154,59 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onSplit, onPickCommu
           <h4>物件概要</h4>
           <dl className="specs">
             <dt>間取り</dt>
-            <dd>{p.layout}</dd>
+            <dd>{p.layoutLabel}</dd>
             <dt>専有面積</dt>
             <dd>{p.area}㎡</dd>
             <dt>築年数</dt>
             <dd>
-              {ageLabel(p.age)}（{NOW_YEAR - p.age}年築）
+              {ageLabel(p.age)}
+              {!real && `（${NOW_YEAR - p.age}年築）`}
             </dd>
             <dt>階</dt>
-            <dd>{p.type === 'house' ? `${p.floors}階建` : `${p.floor}階 / ${p.floors}階建`}</dd>
-            <dt>向き</dt>
-            <dd>{p.direction}</dd>
+            <dd>{p.type === 'house' ? floorLabel(p) : `${floorLabel(p)} / ${p.floors}階建`}</dd>
+            {direction && (
+              <>
+                <dt>向き</dt>
+                <dd>{direction}</dd>
+              </>
+            )}
             <dt>建物</dt>
             <dd>
-              {TYPE_LABEL[p.type]}（{p.structure}）
+              {TYPE_LABEL[p.type]}
+              {structure && `（${structure}）`}
             </dd>
             <dt>所在地</dt>
             <dd>{p.address}</dd>
             <dt>交通</dt>
             <dd>
               {p.access.map((a) => (
-                <div key={a.station}>
-                  <AccessLine {...a} />
+                <div key={`${a.line}-${a.station}`}>
+                  <AccessLine a={a} />
                 </div>
               ))}
             </dd>
             <dt>入居</dt>
-            <dd>{p.features.includes('now') ? '即入居可' : '要相談'}</dd>
-            <dt>情報</dt>
-            <dd>{listedLabel(p.daysAgo)}</dd>
+            <dd>{detail?.moveIn ?? (features.has('now') ? '即入居可' : real ? '詳細ページで確認' : '要相談')}</dd>
+            {extra.map(
+              ([label, value]) =>
+                value && (
+                  <div className="specs-row" key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ),
+            )}
+            {listed && (
+              <>
+                <dt>情報</dt>
+                <dd>{listed}</dd>
+              </>
+            )}
           </dl>
+          {state.status === 'loading' && <p className="hint">二人入居の可否・設備などを取得しています…</p>}
+          {state.status === 'error' && real && (
+            <p className="hint">詳細を取得できませんでした。二人入居の可否や設備はSUUMOのページで確認してください。</p>
+          )}
         </section>
 
         <section>
@@ -192,34 +225,37 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onSplit, onPickCommu
                 <th>合計</th>
                 <td>約{man(cost.total)}万円</td>
               </tr>
-              <tr className="per-person">
-                <th>ふたりで割ると</th>
-                <td>ひとり約{man(cost.total / 2)}万円</td>
-              </tr>
             </tfoot>
           </table>
           <p className="hint">一般的な条件での概算です。実際の費用は契約内容によって変わります。</p>
         </section>
 
-        <section>
-          <h4>設備・条件</h4>
-          {FEATURE_GROUPS.map((g) => {
-            const items = g.items.filter(([id]) => p.features.includes(id));
-            if (!items.length) return null;
-            return (
-              <div className="feature-group" key={g.title}>
-                <span>{g.title}</span>
-                <ul className="tags">
-                  {items.map(([id, label]) => (
-                    <li key={id}>{label}</li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-        </section>
+        {(features.size > 0 || detail?.equipment) && (
+          <section>
+            <h4>設備・条件</h4>
+            {FEATURE_GROUPS.map((g) => {
+              const items = g.items.filter(([id]) => features.has(id));
+              if (!items.length) return null;
+              return (
+                <div className="feature-group" key={g.title}>
+                  <span>{g.title}</span>
+                  <ul className="tags">
+                    {items.map(([id, label]) => (
+                      <li key={id}>{label}</li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+            {detail?.equipment && <p className="equipment">{detail.equipment}</p>}
+          </section>
+        )}
 
-        <p className="sample-note">この物件は動作確認用のサンプルデータで、実在する物件ではありません。</p>
+        <p className="sample-note">
+          {real
+            ? '掲載元の情報をもとに表示しています。最新の募集状況・条件は必ずSUUMOのページで確認してください。'
+            : 'この物件は動作確認用のサンプルデータで、実在する物件ではありません。'}
+        </p>
       </div>
     </Sheet>
   );

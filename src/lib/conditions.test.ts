@@ -1,13 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { PROPERTIES } from '../data/properties';
-import { ALL_STATIONS, LINES, STATION_WARD, WARDS } from '../data/stations';
+import { dataset, fromRaw } from '../data/dataset';
+import type { Property } from '../data/properties';
+import { ALL_STATIONS, LINES, WARDS, canonicalStation, lineByName } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
-import { DEFAULTS, chips, cleared, fromParams, search, splitRent, toParams, type Conditions } from './conditions';
+import { DEFAULTS, chips, cleared, fromParams, initialCost, search, toParams, type Conditions } from './conditions';
+
+// 実データが無い環境（テスト・公開サイト）ではサンプル物件が使われる
+const PROPERTIES = dataset().properties;
 
 describe('駅データ', () => {
-  it('すべての駅に市区町村が割り当てられている', () => {
-    const missing = ALL_STATIONS.filter((s) => !STATION_WARD.has(s));
-    expect(missing).toEqual([]);
+  it('物件データの駅名の表記ゆれを吸収する', () => {
+    expect(canonicalStation('祖師ケ谷大蔵')).toBe('祖師ヶ谷大蔵');
+    expect(canonicalStation('自由ヶ丘駅')).toBe('自由が丘');
+    expect(canonicalStation('四ッ谷')).toBe('四ツ谷');
+    expect(canonicalStation('どこにもない')).toBeNull();
+  });
+
+  it('物件データの路線名から路線を引ける', () => {
+    expect(lineByName('ＪＲ山手線')?.id).toBe('jy');
+    expect(lineByName('ＪＲ中央線')?.id).toBe('jc');
+    expect(lineByName('ＪＲ総武線')?.id).toBe('jb');
+    expect(lineByName('小田急線')?.id).toBe('oh');
+    expect(lineByName('東京メトロ丸ノ内線')?.id).toBe('m');
+    expect(lineByName('東武伊勢崎線')?.id).toBe('ts');
+    expect(lineByName('なぞの線')).toBeUndefined();
   });
 
   it('市区町村に書いた駅はすべて路線上に存在し、重複がない', () => {
@@ -76,7 +92,6 @@ describe('URL との相互変換', () => {
     newDays: 7,
     commuteA: { station: '渋谷', max: 30 },
     commuteB: { station: '大手町', max: null },
-    split: 60,
     sort: 'fair',
   };
 
@@ -91,7 +106,7 @@ describe('URL との相互変換', () => {
   });
 
   it('不正な値は無視する', () => {
-    const c = fromParams(new URLSearchParams('ar=存在しない区&st=どこか&rl=abc&wk=999&c1=なぞ駅~30&so=zzz&f=bogus&sp=500'));
+    const c = fromParams(new URLSearchParams('ar=存在しない区&st=どこか&rl=abc&wk=999&c1=なぞ駅~30&so=zzz&f=bogus&sp=60'));
     expect(c).toEqual(DEFAULTS);
   });
 
@@ -178,17 +193,101 @@ describe('条件チップ', () => {
     expect(next).toEqual({ ...c, walk: null });
   });
 
-  it('すべて解除しても負担割合は残る', () => {
-    expect(cleared({ ...DEFAULTS, walk: 5, split: 60, sort: 'commute' })).toEqual({ ...DEFAULTS, split: 60 });
+  it('すべて解除すると並び順だけが残る', () => {
+    expect(cleared({ ...DEFAULTS, walk: 5, sort: 'cheap' })).toEqual({ ...DEFAULTS, sort: 'cheap' });
+    expect(cleared({ ...DEFAULTS, walk: 5, sort: 'commute' })).toEqual(DEFAULTS);
   });
 });
 
-describe('家賃の負担', () => {
-  it('ふたりの負担の合計が賃料＋管理費になる', () => {
-    const p = PROPERTIES[0];
-    for (const split of [30, 50, 65]) {
-      const s = splitRent(p, split);
-      expect(s.a + s.b).toBe(p.rent + p.fee);
-    }
+describe('費用', () => {
+  it('初期費用の合計は内訳の合計と一致する', () => {
+    const cost = initialCost(PROPERTIES[0]);
+    expect(cost.total).toBe(cost.items.reduce((sum, [, amount]) => sum + amount, 0));
+    expect(cost.total).toBeGreaterThan(PROPERTIES[0].rent);
+  });
+});
+
+describe('実データ', () => {
+  const raw = (over: Partial<Property> & { firstSeen?: string | null }) => ({
+    id: 's1',
+    source: 'suumo' as const,
+    url: 'https://example.com/1',
+    plan: null,
+    image: null,
+    name: 'テスト物件',
+    room: '',
+    ward: '目黒区',
+    address: '東京都目黒区架空町1',
+    access: [{ line: 'ＪＲ山手線', station: '恵比寿', walk: 8 }],
+    rent: 150000,
+    fee: 10000,
+    deposit: 150000,
+    keyMoney: 0,
+    layout: '1LDK' as const,
+    layoutLabel: '1SLDK',
+    area: 40,
+    age: 10,
+    type: 'mansion' as const,
+    structure: null,
+    floor: 3,
+    floors: 5,
+    direction: null,
+    twoOk: null,
+    features: ['f2', 'nokey'],
+    firstSeen: null,
+    ...over,
+  });
+
+  const data = fromRaw(
+    {
+      source: 'suumo',
+      updatedAt: '2026-11-30T00:00:00.000Z',
+      areas: [{ name: '目黒区', pages: 1, total: 3, truncated: false }],
+      conditions: { rentMin: null, rentMax: 20, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: ['bt'] },
+      properties: [
+        raw({ id: 's1', firstSeen: '2026-11-29' }),
+        raw({ id: 's2', twoOk: false, rent: 120000, access: [{ line: '東急東横線', station: '祖師ケ谷大蔵', walk: 5 }] }),
+        raw({ id: 's3', twoOk: true, rent: 180000, access: [{ line: 'どこかの線', station: '知らない駅', walk: 3 }] }),
+      ],
+    },
+    Date.parse('2026-11-30T12:00:00.000Z'),
+  );
+  const list = data.properties;
+
+  it('初めて見つけた日から日数を出し、分からなければ null にする', () => {
+    expect(list.map((p) => p.daysAgo)).toEqual([1, null, null]);
+    expect(data.caps.newDays).toBe(true);
+  });
+
+  it('絞り込みに出すのは、全物件について分かる条件だけ', () => {
+    expect(data.caps.twoOkComplete).toBe(false);
+    expect(data.caps.structure).toBe(false);
+    expect([...data.caps.features].sort()).toEqual(['f2', 'nodep', 'nokey', 'top']);
+    expect(data.wards).toEqual([{ name: '目黒区', group: '東京都', count: 3 }]);
+  });
+
+  it('二人入居は「不可」と分かった物件だけを除き、未確認は残す', () => {
+    expect(search(DEFAULTS, list).map((h) => h.p.id).sort()).toEqual(['s1', 's3']);
+    expect(search({ ...DEFAULTS, twoOnly: false }, list)).toHaveLength(3);
+  });
+
+  it('表記の違う駅名でも通勤時間を出し、路線網に無い駅は不明にする', () => {
+    const hits = search({ ...DEFAULTS, twoOnly: false, commuteA: { station: '新宿', max: null } }, list);
+    const byId = new Map(hits.map((h) => [h.p.id, h.a]));
+    expect(byId.get('s1')).toBeGreaterThan(8);
+    expect(Number.isFinite(byId.get('s2')!)).toBe(true);
+    expect(byId.get('s3')).toBe(Infinity);
+    // 上限を付けると、時間が分からない物件は外れる
+    const limited = search({ ...DEFAULTS, twoOnly: false, commuteA: { station: '新宿', max: 60 } }, list);
+    expect(limited.map((h) => h.p.id)).not.toContain('s3');
+  });
+
+  it('敷金・礼金は金額で持ち、初期費用にそのまま入る', () => {
+    const cost = initialCost(list[0]);
+    expect(cost.items.slice(0, 2)).toEqual([
+      ['敷金', 150000],
+      ['礼金', 0],
+    ]);
+    expect(search({ ...DEFAULTS, features: ['nokey'] }, list)).toHaveLength(2);
   });
 });

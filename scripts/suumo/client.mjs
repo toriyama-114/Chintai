@@ -1,0 +1,92 @@
+// SUUMO へのアクセスをまとめる。
+// - robots.txt の User-agent: * のルールを読み、禁止されたパスにはアクセスしない
+// - リクエストの間隔を必ず空ける（既定 3 秒）
+// - 拒否（403 / 429）されたら、回避せずにその場でやめる
+
+const ORIGIN = 'https://suumo.jp';
+const USER_AGENT = 'Mozilla/5.0 (compatible; personal-room-search/0.1; private use)';
+
+export class BlockedError extends Error {}
+
+/** robots.txt から User-agent: * の Allow / Disallow を取り出す */
+export function parseRobots(txt) {
+  const rules = [];
+  let active = false;
+  let lastWasAgent = false;
+  for (const raw of txt.split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, '').trim();
+    const m = line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const value = m[2].trim();
+    if (key === 'user-agent') {
+      // 連続する User-agent 行は同じグループ
+      active = lastWasAgent ? active || value === '*' : value === '*';
+      lastWasAgent = true;
+      continue;
+    }
+    lastWasAgent = false;
+    if (active && (key === 'allow' || key === 'disallow') && value) rules.push({ allow: key === 'allow', pattern: value });
+  }
+  return rules;
+}
+
+function patternToRegExp(pattern) {
+  const anchored = pattern.endsWith('$');
+  const body = (anchored ? pattern.slice(0, -1) : pattern)
+    .split('*')
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*');
+  return new RegExp(`^${body}${anchored ? '$' : ''}`);
+}
+
+/** パス（クエリ込み）が robots.txt で許可されているか。最長一致のルールを優先する。 */
+export function isAllowed(rules, pathWithQuery) {
+  let best = null;
+  for (const rule of rules) {
+    if (!patternToRegExp(rule.pattern).test(pathWithQuery)) continue;
+    if (!best || rule.pattern.length > best.pattern.length || (rule.pattern.length === best.pattern.length && rule.allow)) best = rule;
+  }
+  return best ? best.allow : true;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function createClient({ delayMs = 3000, log = () => {} } = {}) {
+  let rules = null;
+  let last = 0;
+  let queue = Promise.resolve();
+
+  async function raw(path) {
+    const wait = last + delayMs - Date.now();
+    if (wait > 0) await sleep(wait);
+    last = Date.now();
+    const res = await fetch(ORIGIN + path, {
+      headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'ja' },
+      signal: AbortSignal.timeout(30000),
+    });
+    if (res.status === 403 || res.status === 429) {
+      throw new BlockedError(`SUUMO にアクセスを拒否されました（HTTP ${res.status}）。取得を中止します。`);
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${path}`);
+    return res.text();
+  }
+
+  async function get(path) {
+    if (!rules) {
+      rules = parseRobots(await raw('/robots.txt'));
+      log(`robots.txt を確認しました（ルール ${rules.length} 件）`);
+    }
+    if (!isAllowed(rules, path)) throw new Error(`robots.txt で禁止されているパスです: ${path}`);
+    return raw(path);
+  }
+
+  // 同時に複数の依頼が来ても 1 件ずつ順番に処理する
+  return {
+    get(path) {
+      const run = queue.then(() => get(path));
+      queue = run.catch(() => {});
+      return run;
+    },
+  };
+}

@@ -1,0 +1,15 @@
+{
+  "areas": ["目黒区", "世田谷区", "渋谷区"],
+  "rentMin": null,
+  "rentMax": 20,
+  "inclFee": false,
+  "layouts": ["1LDK", "2K", "2DK", "2LDK"],
+  "walkMax": 15,
+  "areaMin": 30,
+  "areaMax": null,
+  "ageMax": null,
+  "types": [],
+  "features": ["bt"],
+  "maxPagesPerArea": 30,
+  "delayMs": 3000
+}

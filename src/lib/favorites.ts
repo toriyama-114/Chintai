@@ -1,13 +1,13 @@
 // お気に入りは端末の localStorage に保存する（アカウント不要）。
 import { useCallback, useEffect, useState } from 'react';
-import { PROPERTY_BY_ID } from '../data/properties';
 
 const KEY = 'futaribeya:favs';
 
 function load(): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && PROPERTY_BY_ID.has(x)) : [];
+    // 募集が終わって一覧から消えた物件の ID も、本人が外すまでは残しておく
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
   } catch {
     return [];
   }
@@ -40,5 +40,9 @@ export function useFavorites() {
     setIds((cur) => [...list.filter((id) => !cur.includes(id)), ...cur]);
   }, []);
 
-  return { ids, toggle, addMany };
+  const removeMany = useCallback((list: string[]) => {
+    setIds((cur) => cur.filter((id) => !list.includes(id)));
+  }, []);
+
+  return { ids, toggle, addMany, removeMany };
 }

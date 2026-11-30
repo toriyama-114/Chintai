@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { COST_FEATURES, FEATURE_GROUPS } from '../data/properties';
+import { dataset } from '../data/dataset';
+import { COST_FEATURES, FEATURE_GROUPS, FEATURE_LABEL } from '../data/properties';
 import {
   AGE_STEPS,
   AREA_STEPS,
@@ -100,9 +101,13 @@ export function CommuteRow(props: {
 
 export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Props) {
   const set = (patch: Partial<Conditions>) => onChange(normalize({ ...c, ...patch }));
-  const popular = FEATURE_GROUPS[0];
-  const others = FEATURE_GROUPS.slice(1);
+  const { caps, scope } = dataset();
+  // このデータで絞り込めるこだわり条件だけを残す
+  const groups = FEATURE_GROUPS.map((g) => ({ ...g, items: g.items.filter(([id]) => caps.features.has(id)) })).filter((g) => g.items.length > 0);
+  const popular = groups[0];
+  const others = groups.slice(1);
   const otherIds = others.flatMap((g) => g.items.map(([id]) => id));
+  const fixed = scope?.conditions.features ?? [];
   const [showAll, setShowAll] = useState(() => c.features.some((f) => otherIds.includes(f)));
 
   const featureChips = (items: [string, string][]) => (
@@ -168,39 +173,12 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Prop
             <input type="checkbox" checked={c.inclFee} onChange={(e) => set({ inclFee: e.target.checked })} />
             管理費・共益費込み
           </label>
-          {COST_FEATURES.map(([id, label]) => (
+          {COST_FEATURES.filter(([id]) => caps.features.has(id)).map(([id, label]) => (
             <label className="check" key={id}>
               <input type="checkbox" checked={c.features.includes(id)} onChange={() => set({ features: toggled(c.features, id) })} />
               {label}
             </label>
           ))}
-        </div>
-
-        <div className="split-box">
-          <div className="split-head">
-            <span>家賃の負担割合</span>
-            {c.split !== 50 && (
-              <button type="button" className="link-btn" onClick={() => set({ split: 50 })}>
-                半分ずつに戻す
-              </button>
-            )}
-          </div>
-          <div className="split-values">
-            <span className="who-text a">Aさん {c.split}%</span>
-            <span className="who-text b">Bさん {100 - c.split}%</span>
-          </div>
-          <input
-            className="split-range"
-            type="range"
-            min={30}
-            max={70}
-            step={5}
-            value={c.split}
-            aria-label="Aさんの負担割合"
-            style={{ ['--pos' as string]: `${((c.split - 30) / 40) * 100}%` }}
-            onChange={(e) => set({ split: Number(e.target.value) })}
-          />
-          <p className="hint">物件ごとに、ひとりあたりの金額を表示します。</p>
         </div>
       </section>
 
@@ -261,21 +239,27 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Prop
             </Chip>
           ))}
         </div>
-        <h4>建物構造</h4>
-        <div className="chips">
-          {STRUCT_OPTIONS.map((o) => (
-            <Chip key={o.id} on={c.structures.includes(o.id)} onClick={() => set({ structures: toggled(c.structures, o.id) })}>
-              {o.label}
-            </Chip>
-          ))}
-        </div>
+        {caps.structure && (
+          <>
+            <h4>建物構造</h4>
+            <div className="chips">
+              {STRUCT_OPTIONS.map((o) => (
+                <Chip key={o.id} on={c.structures.includes(o.id)} onClick={() => set({ structures: toggled(c.structures, o.id) })}>
+                  {o.label}
+                </Chip>
+              ))}
+            </div>
+          </>
+        )}
       </section>
 
       <section className="fsec" id="sec-two">
         <label className="switch-row">
           <span>
-            <b>二人入居可の物件だけ</b>
-            <small>同棲できる物件に絞り込みます</small>
+            <b>{caps.twoOkComplete ? '二人入居可の物件だけ' : '二人入居不可の物件を除く'}</b>
+            <small>
+              {caps.twoOkComplete ? '同棲できる物件に絞り込みます' : '可否は物件を開くと確認されます。未確認の物件は残します'}
+            </small>
           </span>
           <input type="checkbox" className="switch" checked={c.twoOnly} onChange={(e) => set({ twoOnly: e.target.checked })} />
         </label>
@@ -283,23 +267,35 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Prop
 
       <section className="fsec" id="sec-features">
         <h3>こだわり条件</h3>
-        <h4>{popular.title}</h4>
-        {featureChips(popular.items)}
-        {showAll ? (
-          others.map((g) => (
-            <div key={g.title}>
-              <h4>{g.title}</h4>
-              {featureChips(g.items)}
-            </div>
-          ))
-        ) : (
-          <button type="button" className="more-btn" onClick={() => setShowAll(true)}>
-            <Icon name="plus" size={16} />
-            すべてのこだわり条件を見る
-          </button>
+        {popular && (
+          <>
+            <h4>{popular.title}</h4>
+            {featureChips(popular.items)}
+          </>
+        )}
+        {others.length > 0 &&
+          (showAll ? (
+            others.map((g) => (
+              <div key={g.title}>
+                <h4>{g.title}</h4>
+                {featureChips(g.items)}
+              </div>
+            ))
+          ) : (
+            <button type="button" className="more-btn" onClick={() => setShowAll(true)}>
+              <Icon name="plus" size={16} />
+              すべてのこだわり条件を見る
+            </button>
+          ))}
+        {scope && (
+          <p className="hint scope-note">
+            {fixed.length > 0 && <>取得時の条件：{fixed.map((f) => FEATURE_LABEL.get(f) ?? f).join('・')}（全物件が該当）。</>}
+            そのほかの設備は fetch.config.json の features で指定すると、取得の段階で絞り込めます。
+          </p>
         )}
       </section>
 
+      {caps.newDays && (
       <section className="fsec" id="sec-new">
         <h3>情報の新しさ</h3>
         <div className="chips">
@@ -313,6 +309,7 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Prop
           ))}
         </div>
       </section>
+      )}
     </div>
   );
 }
