@@ -1,8 +1,10 @@
-// SUUMO の賃貸一覧を取得して public/data/properties.json に保存する。
+// 物件サイト（SUUMO・D-ROOM）の賃貸一覧を取得して public/data/properties.json に保存する。
+// どのサイトから取るかは fetch.config.json の sources で決める（既定は ["suumo"]）。
 //
 //   npm run fetch                       … fetch.config.json の条件で取得
 //   npm run fetch -- --max-pages 2      … エリアごとのページ数を一時的に絞る（動作確認用）
 //   npm run fetch -- --no-publish       … 取得だけ行い、リモート閲覧用のアップロードはしない
+//   npm run fetch -- --only droom       … 指定したサイトだけ取り直す（ほかのサイトの分は前回のデータを残す）
 //
 // 取得したデータは自分たちだけで使うためのもの。public/data/ は .gitignore に入れてあり、
 // リポジトリにも公開サイトにも載らない。
@@ -12,6 +14,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BlockedError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
+import { fetchDroom } from './droom/fetch.mjs';
 import { parseList } from './suumo/parse.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -87,6 +90,7 @@ function parseArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--no-publish') args.publish = false;
+    else if (argv[i] === '--only') args.only = argv[++i].split(',');
     else if (argv[i] === '--max-pages') args.maxPages = Number(argv[++i]);
     else if (argv[i] === '--areas') args.areas = argv[++i].split(',');
   }
@@ -157,7 +161,10 @@ export async function replaceFile(tmp, dest) {
   await rm(tmp, { force: true });
 }
 
-export async function fetchAll({ maxPages, areas: onlyAreas, publish = true } = {}) {
+/** 別のサイトに載っている同じ部屋を見分けるためのキー（所在地・階・賃料・間取り・面積） */
+const crossKey = (p) => [p.address, p.floor, p.rent, p.layout, p.area].join('|');
+
+export async function fetchAll({ maxPages, areas: onlyAreas, publish = true, only } = {}) {
   const config = await loadConfig();
   const areas = (onlyAreas ?? config.areas ?? []).map(resolveArea);
   if (!areas.length) throw new Error('fetch.config.json: areas にエリアを 1 つ以上指定してください。');
@@ -166,16 +173,28 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true } = 
 
   const previous = await readJson(DATA_PATH, null);
   const details = await readJson(DETAILS_PATH, {});
+  const previousOf = (source) => (previous?.properties ?? []).filter((p) => (p.source ?? 'suumo') === source);
   const firstSeenById = new Map((previous?.properties ?? []).map((p) => [p.id, p.firstSeen ?? null]));
   const today = new Date().toISOString().slice(0, 10);
 
-  const client = createClient({ delayMs: Math.max(2000, config.delayMs ?? 3000), log });
+  const sources = config.sources ?? ['suumo'];
+  /** 今回取り直すサイト。--only で絞った場合、それ以外は前回のデータをそのまま残す */
+  const run = only ? sources.filter((x) => only.includes(x)) : sources;
+  if (!run.length) throw new Error(`取得するサイトがありません（sources: ${sources.join(', ')}）。`);
+
   const byId = new Map();
   // 同じ部屋が別の建物名・別の不動産会社で載ることがあるので、所在地と部屋の条件が同じなら 1 件にまとめる
   const sameRoom = new Set();
-  const scope = [];
+  let scope = [];
 
-  for (const area of areas) {
+  if (!run.includes('suumo')) {
+    // SUUMO は取り直さない: 前回の分をそのまま使う
+    if (sources.includes('suumo')) for (const p of previousOf('suumo')) byId.set(p.id, p);
+    scope = previous?.areas ?? [];
+  }
+
+  const client = createClient({ delayMs: Math.max(2000, config.delayMs ?? 3000), log });
+  for (const area of run.includes('suumo') ? areas : []) {
     let page = 1;
     let total = 0;
     for (; page <= pageLimit; page++) {
@@ -196,9 +215,49 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true } = 
     scope.push({ name: area.name, pref: area.pref, pages: Math.min(page, pageLimit), total, truncated: page > pageLimit });
   }
 
+  // ---- D-ROOM ----
+  if (sources.includes('droom')) {
+    const hadDroom = previousOf('droom').length > 0;
+    let droom = previousOf('droom');
+    if (run.includes('droom')) {
+      try {
+        droom = await fetchDroom({
+          config,
+          areas,
+          log,
+          maxPages,
+          // はじめて D-ROOM を取り込む回は、全件が「今日見つけた物件」になってしまうので日付を付けない
+          firstSeenOf: (id) => (firstSeenById.has(id) ? firstSeenById.get(id) : hadDroom ? today : null),
+        });
+      } catch (err) {
+        log(`D-ROOM の取得に失敗しました。前回の D-ROOM のデータ（${droom.length} 部屋）をそのまま使います: ${err?.message ?? err}`);
+      }
+    }
+    // 同じ部屋が SUUMO にも載っていれば、管理会社のサイトである D-ROOM のほうを残す。
+    // 消える SUUMO 側の ID は aliases（別名）として持たせ、その ID で保存したお気に入りや共有リンクが切れないようにする。
+    const suumoByKey = new Map([...byId.values()].map((p) => [crossKey(p), p.id]));
+    const previousAliases = new Map(previousOf('droom').map((p) => [p.id, p.aliases ?? []]));
+    let merged = 0;
+    for (const p of droom) {
+      const aliases = new Set([...(previousAliases.get(p.id) ?? []), ...(p.aliases ?? [])]);
+      const dup = suumoByKey.get(crossKey(p));
+      if (dup) {
+        aliases.add(dup);
+        if (byId.delete(dup)) merged++;
+      }
+      byId.set(p.id, aliases.size ? { ...p, aliases: [...aliases] } : p);
+    }
+    if (merged) log(`SUUMO と D-ROOM の両方に載っていた ${merged} 部屋を 1 件にまとめました。`);
+  }
+
+  const all = [...byId.values()];
   const dataset = {
     source: 'suumo',
     updatedAt: new Date().toISOString(),
+    counts: {
+      suumo: all.filter((p) => (p.source ?? 'suumo') === 'suumo').length,
+      droom: all.filter((p) => p.source === 'droom').length,
+    },
     conditions: {
       rentMin: config.rentMin ?? null,
       rentMax: config.rentMax ?? null,
@@ -212,7 +271,7 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true } = 
       features: config.features ?? [],
     },
     areas: scope,
-    properties: [...byId.values()],
+    properties: all,
   };
 
   await mkdir(DATA_DIR, { recursive: true });
@@ -228,6 +287,7 @@ export async function fetchAll({ maxPages, areas: onlyAreas, publish = true } = 
 
   // リモート閲覧用に、暗号化して GitHub に置く（fetch.config.json で "publish": true のとき）
   if (config.publish && publish && !maxPages && !onlyAreas) {
+    log(`内訳: SUUMO ${dataset.counts.suumo.toLocaleString('ja-JP')} 部屋 / D-ROOM ${dataset.counts.droom.toLocaleString('ja-JP')} 部屋`);
     const { publishData } = await import('./publish-data.mjs');
     try {
       await publishData();

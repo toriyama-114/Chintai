@@ -25,7 +25,7 @@ export const LINES: Line[] = [
   line('jc', 'JR中央線（快速）', '#F15A22', 3,
     '東京 神田 御茶ノ水 四ツ谷 新宿 中野 高円寺 阿佐ケ谷 荻窪 西荻窪 吉祥寺 三鷹 武蔵境 東小金井 武蔵小金井 国分寺 西国分寺 国立 立川', { aliases: ['JR中央線', 'JR中央本線'] }),
   line('jb', 'JR中央・総武線（各停）', '#E6B800', 2.3,
-    '中野 東中野 大久保 新宿 代々木 千駄ケ谷 信濃町 四ツ谷 市ケ谷 飯田橋 水道橋 御茶ノ水 秋葉原 浅草橋 両国 錦糸町 亀戸 平井 新小岩 小岩 市川 本八幡 下総中山 西船橋', { aliases: ['JR総武線', 'JR中央・総武線', 'JR総武線各駅停車', 'JR中央・総武緩行線'] }),
+    '中野 東中野 大久保 新宿 代々木 千駄ケ谷 信濃町 四ツ谷 市ケ谷 飯田橋 水道橋 御茶ノ水 秋葉原 浅草橋 両国 錦糸町 亀戸 平井 新小岩 小岩 市川 本八幡 下総中山 西船橋', { aliases: ['JR総武線', 'JR中央・総武線', 'JR総武線各駅停車', 'JR中央・総武緩行線', '総武中央線'] }),
   line('jk', 'JR京浜東北線', '#00A7DB', 2.6,
     '川口 赤羽 東十条 王子 上中里 田端 西日暮里 日暮里 鶯谷 上野 御徒町 秋葉原 神田 東京 有楽町 新橋 浜松町 田町 高輪ゲートウェイ 品川 大井町 大森 蒲田 川崎 鶴見 新子安 東神奈川 横浜', { aliases: ['JR京浜東北・根岸線'] }),
   line('ty', '東急東横線', '#DA0442', 2,
@@ -241,7 +241,8 @@ function lineKey(name: string): string {
   return name
     .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(/[（(].*?[）)]/g, '')
-    .replace(/\s+/g, '');
+    .replace(/\s+/g, '')
+    .replace(/^JR/, '');
 }
 
 const LINE_BY_NAME = new Map<string, Line>();
@@ -250,6 +251,29 @@ for (const l of LINES) {
     const key = lineKey(n);
     if (!LINE_BY_NAME.has(key)) LINE_BY_NAME.set(key, l);
   }
+}
+
+// サイトによって違う路線の呼び方（会社名を省く、略す、など）
+const EXTRA_ALIASES: Record<string, string[]> = {
+  e: ['大江戸線'],
+  tx: ['つくばEX'],
+  ts: ['伊勢崎線'],
+  ty: ['東横線'],
+  mg: ['目黒線'],
+  dt: ['田園都市線'],
+  om: ['大井町線'],
+  ik: ['池上線'],
+  tm: ['東急多摩川'],
+  sg: ['世田谷線'],
+  kk: ['京浜急行線'],
+  in: ['井の頭線'],
+  mh: ['丸ノ内方南'],
+  nt: ['日暮里舎人'],
+  jj: ['常磐緩行線'],
+};
+for (const [id, names] of Object.entries(EXTRA_ALIASES)) {
+  const l = LINE_BY_ID.get(id);
+  if (l) for (const n of names) if (!LINE_BY_NAME.has(lineKey(n))) LINE_BY_NAME.set(lineKey(n), l);
 }
 
 /** 物件データの路線名（「ＪＲ山手線」「小田急線」など）から路線を探す。分からなければ undefined。 */

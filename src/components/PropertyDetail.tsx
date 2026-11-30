@@ -1,4 +1,4 @@
-import { FEATURE_GROUPS, NOW_YEAR, TYPE_LABEL, type Property } from '../data/properties';
+import { FEATURE_GROUPS, NOW_YEAR, SOURCE_LABEL, TYPE_LABEL, type Property } from '../data/properties';
 import {
   ageLabel,
   annotate,
@@ -28,7 +28,7 @@ interface Props {
 
 function listedLabel(p: Property): string | null {
   if (p.daysAgo === null) return null;
-  if (p.source === 'suumo') return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
+  if (p.source !== 'sample') return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
   return p.daysAgo === 0 ? '本日公開' : `${p.daysAgo}日前に公開`;
 }
 
@@ -37,7 +37,8 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
   const cost = initialCost(p);
   const state = useDetail(p);
   const detail = state.status === 'ready' ? state.detail : null;
-  const real = p.source === 'suumo';
+  const real = p.source !== 'sample';
+  const site = SOURCE_LABEL[p.source];
 
   const twoOk = detail?.twoOk ?? p.twoOk;
   const features = new Set([...p.features, ...(detail?.features ?? [])]);
@@ -120,6 +121,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
             {twoOk === null && (
               <span className="tag-plain">{state.status === 'loading' ? '二人入居：確認中…' : '二人入居：要確認'}</span>
             )}
+            {p.source === 'droom' && <span className="tag-source">D-ROOM</span>}
             <span className="tag-plain">{TYPE_LABEL[p.type]}</span>
           </div>
           <h3>
@@ -138,7 +140,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
 
         {p.url && (
           <a className="btn ghost source-link" href={p.url} target="_blank" rel="noopener noreferrer">
-            SUUMOで写真・詳細を見る
+            {site}で写真・詳細を見る
             <Icon name="right" size={16} />
           </a>
         )}
@@ -186,7 +188,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
               ))}
             </dd>
             <dt>入居</dt>
-            <dd>{detail?.moveIn ?? (features.has('now') ? '即入居可' : real ? '詳細ページで確認' : '要相談')}</dd>
+            <dd>{detail?.moveIn ?? p.moveIn ?? (features.has('now') ? '即入居可' : real ? '詳細ページで確認' : '要相談')}</dd>
             {extra.map(
               ([label, value]) =>
                 value && (
@@ -205,7 +207,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
           </dl>
           {state.status === 'loading' && <p className="hint">二人入居の可否・設備などを取得しています…</p>}
           {state.status === 'error' && real && (
-            <p className="hint">詳細を取得できませんでした。二人入居の可否や設備はSUUMOのページで確認してください。</p>
+            <p className="hint">詳細を取得できませんでした。二人入居の可否や設備は{site}のページで確認してください。</p>
           )}
         </section>
 
@@ -253,7 +255,7 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
 
         <p className="sample-note">
           {real
-            ? '掲載元の情報をもとに表示しています。最新の募集状況・条件は必ずSUUMOのページで確認してください。'
+            ? `掲載元の情報をもとに表示しています。最新の募集状況・条件は必ず${site}のページで確認してください。`
             : 'この物件は動作確認用のサンプルデータで、実在する物件ではありません。'}
         </p>
       </div>

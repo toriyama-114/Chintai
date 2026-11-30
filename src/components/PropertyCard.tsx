@@ -74,7 +74,7 @@ export function PropertyCard({ hit, c, href, fav, onFav, onOpen }: Props) {
   const p = hit.p;
 
   return (
-    <article className="card">
+    <article className={`card ${p.source}`}>
       <a
         className="card-link"
         href={href}
@@ -112,6 +112,7 @@ export function PropertyCard({ hit, c, href, fav, onFav, onOpen }: Props) {
           <ul className="tags">
             {p.twoOk === true && <li className="two">二人入居可</li>}
             {p.twoOk === false && <li className="no">二人入居不可</li>}
+            {p.source === 'droom' && <li className="src">D-ROOM</li>}
             {cardTags(p, c).map((t) => (
               <li key={t}>{t}</li>
             ))}

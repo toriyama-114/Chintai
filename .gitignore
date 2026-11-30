@@ -14,5 +14,5 @@ fetch.config.json
 data.key
 remote-link.txt
 
-# 毎日の自動取得の実行ログ
-fetch.log
+# 取得の実行ログ
+fetch*.log

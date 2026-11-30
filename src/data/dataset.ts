@@ -58,6 +58,14 @@ export function truncationNote(scope: FetchScope | null): string {
 const WARD_ORDER = new Map(WARDS.map((w, i) => [w.name, i]));
 const WARD_GROUP = new Map(WARDS.map((w) => [w.name, w.group]));
 
+/** ID → 物件。別のサイトの同じ部屋をまとめた物件は、まとめられた側の ID（aliases）からも引ける。 */
+function indexById(properties: Property[]): Map<string, Property> {
+  const map = new Map<string, Property>();
+  for (const p of properties) for (const alias of p.aliases ?? []) map.set(alias, p);
+  for (const p of properties) map.set(p.id, p);
+  return map;
+}
+
 function build(source: Dataset['source'], properties: Property[], updatedAt: string | null, scope: FetchScope | null): Dataset {
   const counts = new Map<string, WardInfo>();
   for (const p of properties) {
@@ -82,7 +90,7 @@ function build(source: Dataset['source'], properties: Property[], updatedAt: str
     source,
     updatedAt,
     properties,
-    byId: new Map(properties.map((p) => [p.id, p])),
+    byId: indexById(properties),
     wards,
     scope,
     caps: {
@@ -135,7 +143,8 @@ export function fromRaw(raw: RawDataset, now = Date.now()): Dataset {
     const ratio = perSqm(p) / (medians.get(p.ward) || perSqm(p));
     return {
       ...p,
-      source: 'suumo',
+      // 省かれているのは SUUMO の物件だけ（scripts/compact.mjs）
+      source: p.source ?? 'suumo',
       url: p.url ?? `https://suumo.jp/chintai/jnc_${p.id.slice(1)}/`,
       room: p.room ?? '',
       plan: imageUrl(p.plan),

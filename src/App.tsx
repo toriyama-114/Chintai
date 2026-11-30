@@ -7,6 +7,7 @@ import { PropertyDetail } from './components/PropertyDetail';
 import { ShareSheet } from './components/ShareSheet';
 import { Sheet } from './components/Sheet';
 import { dataset, remoteStatus, truncationNote } from './data/dataset';
+import { SOURCE_LABEL } from './data/properties';
 import {
   DEFAULTS,
   annotate,
@@ -210,9 +211,14 @@ export default function App() {
     [cond, data],
   );
 
+  // お気に入りの ID を、いまのデータでの ID に直したもの。
+  // 別のサイトの同じ部屋とまとめられて ID が変わった物件も、同じお気に入りとして扱うため。
+  const currentId = useCallback((id: string) => data.byId.get(id)?.id ?? id, [data]);
+  const favIds = useMemo(() => [...new Set(favs.ids.map(currentId))], [favs.ids, currentId]);
+
   const list = useMemo(
-    () => (view === 'search' ? hits : view === 'fav' ? listOf(favs.ids) : listOf(sharedIds)),
-    [view, hits, listOf, favs.ids, sharedIds],
+    () => (view === 'search' ? hits : view === 'fav' ? listOf(favIds) : listOf(sharedIds.map(currentId))),
+    [view, hits, listOf, favIds, sharedIds, currentId],
   );
 
   const resetKey = `${view}|${toParams(cond).toString()}`;
@@ -264,14 +270,20 @@ export default function App() {
   };
 
   const toggleFav = (id: string) => {
-    if (!favs.ids.includes(id)) setToast('お気に入りに追加しました');
+    // 古い ID で保存されている分も含めて外す
+    const stored = favs.ids.filter((x) => currentId(x) === id);
+    if (stored.length) {
+      favs.removeMany(stored);
+      return;
+    }
+    setToast('お気に入りに追加しました');
     favs.toggle(id);
   };
 
   const shareCurrent = () => {
     if (view === 'search') open({ t: 'share', kind: 'search' });
     else if (view === 'fav') {
-      const ids = favs.ids.filter((id) => data.byId.has(id));
+      const ids = favIds.filter((id) => data.byId.has(id));
       if (ids.length) open({ t: 'share', kind: 'list', ids });
       else setToast('お気に入りに追加した部屋をまとめて共有できます');
     } else open({ t: 'share', kind: 'list', ids: sharedIds });
@@ -313,10 +325,14 @@ export default function App() {
 
   const sorts = sortOptions(cond);
   const shown = list.slice(0, limit);
-  const unsavedShared = sharedIds.filter((id) => !favs.ids.includes(id));
+  const unsavedShared = [...new Set(sharedIds.map(currentId))].filter((id) => !favIds.includes(id));
   // お気に入りのうち、募集が終わるなどして今のデータに無いもの
   const goneFavs = favs.ids.filter((id) => !data.byId.has(id));
   const cutNote = truncationNote(data.scope);
+  const sourceNames = useMemo(
+    () => [...new Set(data.properties.map((p) => SOURCE_LABEL[p.source]))].filter(Boolean).join('・'),
+    [data],
+  );
 
   return (
     <div className="app">
@@ -338,7 +354,7 @@ export default function App() {
             <button type="button" className={view === 'fav' ? 'on' : ''} aria-current={view === 'fav'} onClick={() => goView('fav')}>
               <span className="tab-icon">
                 <Icon name="heart" size={22} filled={view === 'fav'} />
-                {favs.ids.length > 0 && <span className="count-badge">{favs.ids.length}</span>}
+                {favIds.length > 0 && <span className="count-badge">{favIds.length}</span>}
               </span>
               お気に入り
             </button>
@@ -472,6 +488,19 @@ export default function App() {
             )}
           </div>
 
+          {sourceNames.includes('・') && list.length > 0 && (
+            <p className="legend" aria-label="カードの色の意味">
+              <span>
+                <i className="suumo" />
+                SUUMO
+              </span>
+              <span>
+                <i className="droom" />
+                D-ROOM
+              </span>
+            </p>
+          )}
+
           {list.length === 0 ? (
             view === 'search' ? (
               <div className="empty">
@@ -508,7 +537,7 @@ export default function App() {
                     hit={h}
                     c={cond}
                     href={buildUrl(cond, { view: 'search', ids: [], room: h.p.id })}
-                    fav={favs.ids.includes(h.p.id)}
+                    fav={favIds.includes(h.p.id)}
                     onFav={() => toggleFav(h.p.id)}
                     onOpen={() => open({ t: 'room', id: h.p.id })}
                   />
@@ -524,7 +553,7 @@ export default function App() {
 
           {data.source === 'suumo' && data.updatedAt ? (
             <p className="sample-note">
-              SUUMOの掲載情報（{updatedLabel(data.updatedAt)} 取得・{data.properties.length.toLocaleString('ja-JP')}件）を表示しています。
+              {sourceNames}の掲載情報（{updatedLabel(data.updatedAt)} 取得・{data.properties.length.toLocaleString('ja-JP')}件）を表示しています。
               自分たちだけで使うためのデータです。{remoteStatus() === 'ok' && 'このページのリンクは鍵を持つ端末でだけ実データを表示します。'}通勤時間は概算です。
               {cutNote && ` ${cutNote}`}
             </p>
@@ -572,7 +601,7 @@ export default function App() {
                 key={key}
                 p={p}
                 c={cond}
-                fav={favs.ids.includes(p.id)}
+                fav={favIds.includes(p.id)}
                 onFav={() => toggleFav(p.id)}
                 onShare={() => open({ t: 'share', kind: 'room', id: p.id })}
                 onPickCommute={(who) => open({ t: 'commute', who })}

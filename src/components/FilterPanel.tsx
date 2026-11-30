@@ -108,6 +108,7 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Prop
   const others = groups.slice(1);
   const otherIds = others.flatMap((g) => g.items.map(([id]) => id));
   const fixed = scope?.conditions.features ?? [];
+  const hasDroom = dataset().properties.some((p) => p.source === 'droom');
   const [showAll, setShowAll] = useState(() => c.features.some((f) => otherIds.includes(f)));
 
   const featureChips = (items: [string, string][]) => (
@@ -289,7 +290,8 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Prop
           ))}
         {scope && (
           <p className="hint scope-note">
-            {fixed.length > 0 && <>取得時の条件：{fixed.map((f) => FEATURE_LABEL.get(f) ?? f).join('・')}（全物件が該当）。</>}
+            {fixed.length > 0 && <>取得時の条件：{fixed.map((f) => FEATURE_LABEL.get(f) ?? f).join('・')}。</>}
+            {fixed.includes('bt') && hasDroom && <>D-ROOM の物件は設備欄に「バス・トイレ別」の記載がないことが多いため、記載がなくても含めています。</>}
             そのほかの設備は fetch.config.json の features で指定すると、取得の段階で絞り込めます。
           </p>
         )}

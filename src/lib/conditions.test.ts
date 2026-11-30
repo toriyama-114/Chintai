@@ -23,6 +23,12 @@ describe('駅データ', () => {
     expect(lineByName('小田急線')?.id).toBe('oh');
     expect(lineByName('東京メトロ丸ノ内線')?.id).toBe('m');
     expect(lineByName('東武伊勢崎線')?.id).toBe('ts');
+    // 会社名を省いた書き方（D-ROOM）
+    expect(lineByName('山手線')?.id).toBe('jy');
+    expect(lineByName('総武中央線')?.id).toBe('jb');
+    expect(lineByName('東横線')?.id).toBe('ty');
+    expect(lineByName('大江戸線')?.id).toBe('e');
+    expect(lineByName('井の頭線')?.id).toBe('in');
     expect(lineByName('なぞの線')).toBeUndefined();
   });
 
@@ -320,5 +326,30 @@ describe('取得を打ち切ったエリアの注記', () => {
   it('多ければ件数だけにする', () => {
     const flags = Array.from({ length: 23 }, (_, i) => i !== 0);
     expect(truncationNote(scope(flags))).toBe('23エリア中22エリアは件数が多く、一部だけ取得しています。');
+  });
+});
+
+describe('別のサイトの同じ部屋をまとめた物件', () => {
+  it('まとめられた側の ID からも引ける', () => {
+    const base = dataset().properties[0];
+    const data = fromRaw(
+      {
+        source: 'suumo',
+        updatedAt: '2026-11-30T00:00:00.000Z',
+        areas: [],
+        conditions: { rentMin: null, rentMax: null, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: [] },
+        properties: [
+          { ...base, id: 'd100', source: 'droom', url: 'https://example.com/d100', aliases: ['s000000000100'], firstSeen: null },
+          { ...base, id: 's000000000200', source: 'suumo', firstSeen: null },
+        ],
+      },
+      Date.parse('2026-11-30T12:00:00.000Z'),
+    );
+    expect(data.byId.get('d100')?.id).toBe('d100');
+    expect(data.byId.get('s000000000100')?.id).toBe('d100');
+    expect(data.byId.get('s000000000200')?.source).toBe('suumo');
+    expect(data.byId.has('s000000000999')).toBe(false);
+    // 件数は 2 件のまま（別名は物件を増やさない）
+    expect(data.properties).toHaveLength(2);
   });
 });

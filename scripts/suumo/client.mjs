@@ -1,12 +1,13 @@
-// SUUMO へのアクセスをまとめる。
+// 物件サイト（SUUMO・D-ROOM）へのアクセスをまとめる。
 // - robots.txt の User-agent: * のルールを読み、禁止されたパスにはアクセスしない
 // - リクエストの間隔を必ず空ける（既定 3 秒）
 // - 拒否（403 / 429）されたら、回避せずにその場でやめる
 
-const ORIGIN = 'https://suumo.jp';
 const USER_AGENT = 'Mozilla/5.0 (compatible; personal-room-search/0.1; private use)';
 
 export class BlockedError extends Error {}
+/** ページが無い（募集終了など）。やり直しても変わらないので、再試行しない */
+export class NotFoundError extends Error {}
 
 /** robots.txt から User-agent: * の Allow / Disallow を取り出す */
 export function parseRobots(txt) {
@@ -52,7 +53,7 @@ export function isAllowed(rules, pathWithQuery) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createClient({ delayMs = 3000, retryDelayMs = 15000, log = () => {} } = {}) {
+export function createClient({ origin = 'https://suumo.jp', site = 'SUUMO', delayMs = 3000, retryDelayMs = 15000, log = () => {} } = {}) {
   let rules = null;
   let last = 0;
   let queue = Promise.resolve();
@@ -61,13 +62,14 @@ export function createClient({ delayMs = 3000, retryDelayMs = 15000, log = () =>
     const wait = last + delayMs - Date.now();
     if (wait > 0) await sleep(wait);
     last = Date.now();
-    const res = await fetch(ORIGIN + path, {
+    const res = await fetch(origin + path, {
       headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'ja' },
       signal: AbortSignal.timeout(30000),
     });
     if (res.status === 403 || res.status === 429) {
-      throw new BlockedError(`SUUMO にアクセスを拒否されました（HTTP ${res.status}）。取得を中止します。`);
+      throw new BlockedError(`${site} にアクセスを拒否されました（HTTP ${res.status}）。取得を中止します。`);
     }
+    if (res.status === 404 || res.status === 410) throw new NotFoundError(`HTTP ${res.status}: ${path}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${path}`);
     return res.text();
   }
@@ -75,7 +77,7 @@ export function createClient({ delayMs = 3000, retryDelayMs = 15000, log = () =>
   async function get(path) {
     if (!rules) {
       rules = parseRobots(await raw('/robots.txt'));
-      log(`robots.txt を確認しました（ルール ${rules.length} 件）`);
+      log(`${site} の robots.txt を確認しました（ルール ${rules.length} 件）`);
     }
     if (!isAllowed(rules, path)) throw new Error(`robots.txt で禁止されているパスです: ${path}`);
     return raw(path);
@@ -87,7 +89,8 @@ export function createClient({ delayMs = 3000, retryDelayMs = 15000, log = () =>
       try {
         return await get(path);
       } catch (err) {
-        if (err instanceof BlockedError || /robots\.txt/.test(err?.message ?? '') || attempt >= 2) throw err;
+        const final = err instanceof BlockedError || err instanceof NotFoundError || /robots\.txt/.test(err?.message ?? '');
+        if (final || attempt >= 2) throw err;
         const waitMs = retryDelayMs * (attempt + 1);
         log(`取得に失敗しました（${err?.message ?? err}）。${Math.round(waitMs / 1000)} 秒後にやり直します。`);
         await sleep(waitMs);

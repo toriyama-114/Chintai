@@ -1,5 +1,6 @@
 {
   "areas": ["目黒区", "世田谷区", "渋谷区"],
+  "sources": ["suumo", "droom"],
   "rentMin": null,
   "rentMax": 20,
   "inclFee": false,
