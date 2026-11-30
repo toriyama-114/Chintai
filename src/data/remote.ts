@@ -3,7 +3,26 @@
 // 暗号化する側は scripts/crypto.mjs。
 
 const KEY_STORE = 'futaribeya:key';
+const KEY_LINK = /^#k=([A-Za-z0-9_-]{20,})$/;
 const MAGIC = 'FB1';
+
+/**
+ * すでにこのサイトを開いているタブで鍵付きリンクに移動した場合に備える。
+ * その移動は「同じページ内の # の変更」として扱われ再読み込みされないので、鍵を保存してから読み込み直す。
+ */
+export function watchKeyLinks() {
+  window.addEventListener('hashchange', (e) => {
+    const m = new URL(e.newURL).hash.match(KEY_LINK);
+    if (!m) return;
+    try {
+      localStorage.setItem(KEY_STORE, m[1]);
+    } catch {
+      return;
+    }
+    history.replaceState(history.state, '', location.pathname + location.search);
+    location.reload();
+  });
+}
 
 function fromBase64Url(s: string): Uint8Array<ArrayBuffer> {
   const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
@@ -27,7 +46,7 @@ export async function decryptJson(data: ArrayBuffer, keyB64: string): Promise<un
  * 無ければ以前保存した鍵を使う。
  */
 export function takeKey(): string | null {
-  const m = location.hash.match(/^#k=([A-Za-z0-9_-]{20,})$/);
+  const m = location.hash.match(KEY_LINK);
   try {
     if (m) {
       localStorage.setItem(KEY_STORE, m[1]);
