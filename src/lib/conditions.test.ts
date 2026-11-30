@@ -313,6 +313,7 @@ describe('取得を打ち切ったエリアの注記', () => {
     areas: flags.map((truncated, i) => ({ name: `エリア${i + 1}`, pages: 1, total: 100, truncated })),
     conditions: { rentMin: null, rentMax: null, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: [] },
     scanned: {},
+    scanPending: false,
   });
 
   it('打ち切りが無ければ何も出さない', () => {
@@ -376,5 +377,12 @@ describe('絞り込みに出すこだわり条件（実データ）', () => {
     const data = fromRaw(raw({ al: '2026-12-01T01:00:00.000Z', wash: '2026-12-01T02:00:00.000Z', bt: '2026-12-01T03:00:00.000Z', unknown: 'x' }));
     expect([...data.caps.features].sort()).toEqual(['al', 'f2', 'nodep', 'nokey', 'top', 'wash']);
     expect(search({ ...DEFAULTS, twoOnly: false, features: ['al'] }, data.properties).map((h) => h.p.id)).toEqual(['s000000000001']);
+  });
+
+  it('調べる予定の設備が残っている間だけ「取得の途中」とみなす（外した設備は数えない）', () => {
+    const scan = { al: '2026-12-01T01:00:00.000Z' };
+    expect(fromRaw({ ...raw(scan), scanFeatures: ['al', 'wash'] }).scope?.scanPending).toBe(true);
+    expect(fromRaw({ ...raw(scan), scanFeatures: ['al'] }).scope?.scanPending).toBe(false);
+    expect(fromRaw({ ...raw(), scanFeatures: [] }).scope?.scanPending).toBe(false);
   });
 });

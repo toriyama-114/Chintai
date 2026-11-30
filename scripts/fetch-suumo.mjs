@@ -368,6 +368,8 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     areas: scanOnly ? previous.areas : scope,
     /** 設備ごとの調査を終えた日時（設備 ID → ISO 形式）。ここにある設備は、アプリで絞り込みに使える */
     featureScan,
+    /** 調べる予定の設備（fetch.config.json の scanFeatures）。アプリが「まだ調べ終わっていない設備がある」ことを知るために持たせる */
+    scanFeatures: scanList,
     properties: all,
   };
 

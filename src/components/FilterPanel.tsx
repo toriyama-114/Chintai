@@ -111,8 +111,8 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
   const otherIds = others.flatMap((g) => g.items.map(([id]) => id));
   const fixed = scope?.conditions.features ?? [];
   const hasDroom = dataset().properties.some((p) => p.source === 'droom');
-  // まだ選べない設備がある（設備ごとの取得が終わっていない）
-  const pendingScan = FEATURE_GROUPS.some((g) => g.items.some(([id]) => !caps.features.has(id) && !fixed.includes(id)));
+  // 調べる予定の設備のうち、まだ取得が終わっていないものがある
+  const pendingScan = scope?.scanPending ?? false;
   const [showAll, setShowAll] = useState(() => c.features.some((f) => otherIds.includes(f)));
 
   const featureChips = (items: [string, string][]) => (

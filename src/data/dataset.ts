@@ -28,6 +28,8 @@ export interface FetchScope {
   };
   /** 設備ごとの調査を終えた日時（設備 ID → ISO 形式）。ここにある設備は、全物件について有無が分かっている */
   scanned: Record<string, string>;
+  /** 調べる予定の設備のうち、まだ調べ終わっていないものがある */
+  scanPending: boolean;
 }
 
 export interface Dataset {
@@ -118,6 +120,7 @@ interface RawDataset {
   areas: FetchScope['areas'];
   conditions: FetchScope['conditions'];
   featureScan?: Record<string, string>;
+  scanFeatures?: string[];
   properties: RawProperty[];
 }
 
@@ -156,7 +159,10 @@ export function fromRaw(raw: RawDataset, now = Date.now()): Dataset {
       score: Math.min(1, Math.max(0, 1.5 - ratio)),
     };
   });
-  return buildDataset(properties, raw.updatedAt, { areas: raw.areas, conditions: raw.conditions, scanned: raw.featureScan ?? {} });
+  const scanned = raw.featureScan ?? {};
+  // 調べる予定の一覧が無い古い形のデータでは、調べ始めていれば「途中」とみなす
+  const scanPending = raw.scanFeatures ? raw.scanFeatures.some((f) => !scanned[f]) : Object.keys(scanned).length > 0;
+  return buildDataset(properties, raw.updatedAt, { areas: raw.areas, conditions: raw.conditions, scanned, scanPending });
 }
 
 let current: Dataset | null = null;
