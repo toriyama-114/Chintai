@@ -24,7 +24,7 @@ export function watchKeyLinks() {
   });
 }
 
-function fromBase64Url(s: string): Uint8Array<ArrayBuffer> {
+export function fromBase64Url(s: string): Uint8Array<ArrayBuffer> {
   const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -51,10 +51,17 @@ export function takeKey(): string | null {
     if (m) {
       localStorage.setItem(KEY_STORE, m[1]);
       history.replaceState(history.state, '', location.pathname + location.search);
-      return m[1];
+      current = m[1];
+    } else {
+      current = localStorage.getItem(KEY_STORE);
     }
-    return localStorage.getItem(KEY_STORE);
   } catch {
-    return m ? m[1] : null;
+    current = m ? m[1] : null;
   }
+  return current;
 }
+
+let current: string | null = null;
+
+/** takeKey() で取り出した鍵。無ければ null。 */
+export const storedKey = () => current;

@@ -23,6 +23,7 @@ import {
   type SortKey,
   type Who,
 } from './lib/conditions';
+import { board, initialBoard } from './lib/board';
 import { useFavorites } from './lib/favorites';
 
 type View = 'search' | 'fav' | 'shared';
@@ -85,14 +86,20 @@ function updatedLabel(iso: string): string {
 
 export default function App() {
   const data = dataset();
-  const [init] = useState(parseLocation);
+  const [init] = useState(() => {
+    const parsed = parseLocation();
+    // 条件なしの URL で開いたときは、共有ボードに保存された「最後に使った条件」から始める
+    const saved = initialBoard()?.cond;
+    if (saved != null && location.search === '') parsed.cond = fromParams(new URLSearchParams(saved));
+    return parsed;
+  });
   const [cond, setCond] = useState<Conditions>(init.cond);
   const [view, setView] = useState<View>(init.view);
   const [sharedIds, setSharedIds] = useState<string[]>(init.ids);
   const [stack, setStack] = useState<Overlay[]>(() => readHState()?.stack ?? (init.room ? [{ t: 'room', id: init.room }] : []));
   const [limit, setLimit] = useState(PAGE);
   const [toast, setToast] = useState<string | null>(null);
-  const favs = useFavorites();
+  const favs = useFavorites(setToast);
   const isDesktop = useMedia('(min-width: 960px)');
   const closing = useRef(false);
 
@@ -181,6 +188,22 @@ export default function App() {
   useEffect(() => setLimit(PAGE), [resetKey]);
 
   const change = useCallback((next: Conditions) => setCond(normalize(next)), []);
+
+  // 条件を変えたら、少し待ってから共有ボードに保存する（開いただけでは保存しない）
+  const condQuery = toParams(cond).toString();
+  const savedQuery = useRef(condQuery);
+  useEffect(() => {
+    const client = board();
+    if (!client || condQuery === savedQuery.current) return;
+    const timer = window.setTimeout(() => {
+      savedQuery.current = condQuery;
+      client.saveCond(condQuery).catch(() => {
+        // 保存できなくても検索は続けられる。次に条件を変えたときにまた試す
+        savedQuery.current = '\u0000';
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [condQuery]);
 
   const goView = (v: View) => {
     setView(v);
@@ -332,7 +355,11 @@ export default function App() {
           {view === 'fav' && (
             <div className="page-head">
               <h1>お気に入り</h1>
-              <p>この端末に保存されています。リストごとパートナーに共有できます。</p>
+              <p>
+                {favs.shared
+                  ? 'ふたりで共有しているリストです。どちらかが追加・削除すると、もう一方にも反映されます。'
+                  : 'この端末に保存されています。リストごとパートナーに共有できます。'}
+              </p>
               {list.length > 0 && (
                 <button type="button" className="btn primary small" onClick={shareCurrent}>
                   <Icon name="share" size={18} />
