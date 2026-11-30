@@ -1,0 +1,521 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FilterPanel, CommuteRow } from './components/FilterPanel';
+import { Icon } from './components/Icon';
+import { CommutePicker, LocationPicker } from './components/Pickers';
+import { PropertyCard } from './components/PropertyCard';
+import { PropertyDetail } from './components/PropertyDetail';
+import { ShareSheet } from './components/ShareSheet';
+import { Sheet } from './components/Sheet';
+import { PROPERTY_BY_ID } from './data/properties';
+import {
+  annotate,
+  chips,
+  cleared,
+  fromParams,
+  man,
+  normalize,
+  search,
+  sortHits,
+  sortOptions,
+  toParams,
+  type Conditions,
+  type Hit,
+  type SortKey,
+  type Who,
+} from './lib/conditions';
+import { useFavorites } from './lib/favorites';
+
+type View = 'search' | 'fav' | 'shared';
+
+type ShareTarget = { kind: 'search' } | { kind: 'room'; id: string } | { kind: 'list'; ids: string[] };
+
+type Overlay =
+  | { t: 'filter'; section?: string }
+  | { t: 'loc'; tab: 'area' | 'line' }
+  | { t: 'commute'; who: Who }
+  | { t: 'room'; id: string }
+  | ({ t: 'share' } & ShareTarget);
+
+/** history.state に重ねて開いている画面を持たせ、戻るボタンで 1 枚ずつ閉じられるようにする */
+interface HState {
+  stack: Overlay[];
+  pushed?: boolean;
+}
+
+const PAGE = 20;
+
+function readHState(): HState | null {
+  const s = history.state as HState | null;
+  return s && Array.isArray(s.stack) ? s : null;
+}
+
+function parseLocation() {
+  const q = new URLSearchParams(location.search);
+  const ids = (q.get('ids') ?? '').split('.').filter((id) => PROPERTY_BY_ID.has(id));
+  const room = q.get('room');
+  const view: View = ids.length ? 'shared' : q.get('v') === 'fav' ? 'fav' : 'search';
+  return { cond: fromParams(q), ids, view, room: room && PROPERTY_BY_ID.has(room) ? room : null };
+}
+
+function buildUrl(c: Conditions, o: { view: View; ids: string[]; room: string | null }): string {
+  const q = toParams(c);
+  if (o.view === 'fav') q.set('v', 'fav');
+  if (o.view === 'shared' && o.ids.length) q.set('ids', o.ids.join('.'));
+  if (o.room) q.set('room', o.room);
+  const s = q.toString();
+  return `${location.origin}${location.pathname}${s ? `?${s}` : ''}`;
+}
+
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatches(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return matches;
+}
+
+export default function App() {
+  const [init] = useState(parseLocation);
+  const [cond, setCond] = useState<Conditions>(init.cond);
+  const [view, setView] = useState<View>(init.view);
+  const [sharedIds, setSharedIds] = useState<string[]>(init.ids);
+  const [stack, setStack] = useState<Overlay[]>(() => readHState()?.stack ?? (init.room ? [{ t: 'room', id: init.room }] : []));
+  const [limit, setLimit] = useState(PAGE);
+  const [toast, setToast] = useState<string | null>(null);
+  const favs = useFavorites();
+  const isDesktop = useMedia('(min-width: 960px)');
+  const closing = useRef(false);
+
+  // ---- 重ねて開く画面（絞り込み・詳細・共有など）と履歴 ----
+
+  const stackRef = useRef(stack);
+  stackRef.current = stack;
+
+  const open = useCallback((o: Overlay) => {
+    const next = [...stackRef.current, o];
+    history.pushState({ stack: next, pushed: true } satisfies HState, '');
+    setStack(next);
+  }, []);
+
+  const close = useCallback(() => {
+    if (readHState()?.pushed) {
+      if (closing.current) return;
+      closing.current = true;
+      history.back();
+    } else {
+      setStack((cur) => cur.slice(0, -1));
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      closing.current = false;
+      setStack(readHState()?.stack ?? []);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const top = stack[stack.length - 1];
+  const openRoom = [...stack].reverse().find((o) => o.t === 'room');
+  const roomId = openRoom?.t === 'room' ? openRoom.id : null;
+
+  // 条件や開いている画面を常に URL に映す（この URL がそのまま共有リンクになる）
+  useEffect(() => {
+    const state: HState = { stack, pushed: readHState()?.pushed };
+    history.replaceState(state, '', buildUrl(cond, { view, ids: sharedIds, room: roomId }));
+  }, [cond, view, sharedIds, stack, roomId]);
+
+  useEffect(() => {
+    document.body.classList.toggle('locked', stack.length > 0);
+  }, [stack.length]);
+
+  useEffect(() => {
+    if (!stack.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stack.length, close]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // ---- 検索 ----
+
+  const hits = useMemo(() => search(cond), [cond]);
+  const activeChips = useMemo(() => chips(cond), [cond]);
+
+  const listOf = useCallback(
+    (ids: string[]): Hit[] =>
+      sortHits(
+        ids.flatMap((id) => {
+          const p = PROPERTY_BY_ID.get(id);
+          return p ? [annotate(p, cond)] : [];
+        }),
+        cond.sort,
+      ),
+    [cond],
+  );
+
+  const list = useMemo(
+    () => (view === 'search' ? hits : view === 'fav' ? listOf(favs.ids) : listOf(sharedIds)),
+    [view, hits, listOf, favs.ids, sharedIds],
+  );
+
+  const resetKey = `${view}|${toParams(cond).toString()}`;
+  useEffect(() => setLimit(PAGE), [resetKey]);
+
+  const change = useCallback((next: Conditions) => setCond(normalize(next)), []);
+
+  const goView = (v: View) => {
+    setView(v);
+    if (v !== 'shared') setSharedIds([]);
+    window.scrollTo({ top: 0 });
+  };
+
+  const toggleFav = (id: string) => {
+    if (!favs.ids.includes(id)) setToast('お気に入りに追加しました');
+    favs.toggle(id);
+  };
+
+  const shareCurrent = () => {
+    if (view === 'search') open({ t: 'share', kind: 'search' });
+    else if (view === 'fav') {
+      if (favs.ids.length) open({ t: 'share', kind: 'list', ids: favs.ids });
+      else setToast('お気に入りに追加した部屋をまとめて共有できます');
+    } else open({ t: 'share', kind: 'list', ids: sharedIds });
+  };
+
+  const focusSection = (section: string) => {
+    if (isDesktop) document.getElementById(`sec-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else open({ t: 'filter', section });
+  };
+
+  const shareInfo = (o: ShareTarget) => {
+    if (o.kind === 'room') {
+      const p = PROPERTY_BY_ID.get(o.id);
+      const acc = p?.access[0];
+      return {
+        heading: 'この部屋を共有',
+        text: p && acc ? `${p.name}｜${p.layout}・${man(p.rent)}万円・${acc.station}駅 徒歩${acc.walk}分` : '',
+        url: buildUrl(cond, { view: 'search', ids: [], room: o.id }),
+      };
+    }
+    if (o.kind === 'list') {
+      return {
+        heading: 'リストを共有',
+        text: `気になる部屋を${o.ids.length}件まとめたよ。見てみて！`,
+        url: buildUrl(cond, { view: 'shared', ids: o.ids, room: null }),
+      };
+    }
+    const labels = activeChips.map((x) => x.label).slice(0, 6).join('／');
+    return {
+      heading: '検索結果を共有',
+      text: `ふたりで住む部屋、この条件で${hits.length.toLocaleString('ja-JP')}件あったよ${labels ? `（${labels}）` : ''}`,
+      url: buildUrl(cond, { view: 'search', ids: [], room: null }),
+    };
+  };
+
+  const filterPanel = (
+    <FilterPanel c={cond} onChange={change} onPickCommute={(who) => open({ t: 'commute', who })} onPickLocation={(tab) => open({ t: 'loc', tab })} />
+  );
+
+  const sorts = sortOptions(cond);
+  const shown = list.slice(0, limit);
+  const unsavedShared = sharedIds.filter((id) => !favs.ids.includes(id));
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="top-inner">
+          <button type="button" className="logo" onClick={() => goView('search')}>
+            <span className="logo-mark" aria-hidden="true">
+              <i className="a" />
+              <i className="b" />
+            </span>
+            ふたりべや
+            <small>同棲の部屋さがし</small>
+          </button>
+          <nav className="tabs" aria-label="メインメニュー">
+            <button type="button" className={view === 'search' ? 'on' : ''} aria-current={view === 'search'} onClick={() => goView('search')}>
+              <Icon name="search" size={22} />
+              さがす
+            </button>
+            <button type="button" className={view === 'fav' ? 'on' : ''} aria-current={view === 'fav'} onClick={() => goView('fav')}>
+              <span className="tab-icon">
+                <Icon name="heart" size={22} filled={view === 'fav'} />
+                {favs.ids.length > 0 && <span className="count-badge">{favs.ids.length}</span>}
+              </span>
+              お気に入り
+            </button>
+            <button type="button" onClick={shareCurrent}>
+              <Icon name="share" size={22} />
+              共有
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      <div className={view === 'search' ? 'layout with-side' : 'layout'}>
+        {isDesktop && view === 'search' && (
+          <aside className="side" aria-label="検索条件">
+            <div className="side-head">
+              <h2>検索条件</h2>
+              {activeChips.length > 0 && (
+                <button type="button" className="link-btn" onClick={() => change(cleared(cond))}>
+                  すべて解除
+                </button>
+              )}
+            </div>
+            {filterPanel}
+          </aside>
+        )}
+
+        <main>
+          {view === 'search' && (
+            <>
+              <h1 className="sr-only">同棲の部屋さがし</h1>
+
+              {!isDesktop && !(cond.commuteA && cond.commuteB) && (
+                <section className="quick">
+                  <h2>ふたりの通勤先から探す</h2>
+                  <p>それぞれの職場・学校の最寄り駅を選ぶと、どちらにも通いやすい部屋が見つかります。</p>
+                  <CommuteRow who="A" value={cond.commuteA} onPick={() => open({ t: 'commute', who: 'A' })} onChange={(v) => change({ ...cond, commuteA: v })} />
+                  <CommuteRow who="B" value={cond.commuteB} onPick={() => open({ t: 'commute', who: 'B' })} onChange={(v) => change({ ...cond, commuteB: v })} />
+                </section>
+              )}
+
+              <div className="condbar">
+                {!isDesktop && (
+                  <button type="button" className="filter-btn" onClick={() => open({ t: 'filter' })}>
+                    <Icon name="sliders" size={18} />
+                    絞り込み
+                    {activeChips.length > 0 && <span className="count-badge">{activeChips.length}</span>}
+                  </button>
+                )}
+                <div className="cchips">
+                  {activeChips.map((chip) => (
+                    <span className="cchip" key={chip.key}>
+                      <button type="button" className="cchip-label" onClick={() => focusSection(chip.section)}>
+                        {chip.label}
+                      </button>
+                      <button type="button" className="cchip-x" aria-label={`${chip.label}を解除`} onClick={() => change(chip.remove(cond))}>
+                        <Icon name="close" size={14} />
+                      </button>
+                    </span>
+                  ))}
+                  {activeChips.length === 0 && <span className="cchip-empty">条件を追加して絞り込めます</span>}
+                </div>
+              </div>
+            </>
+          )}
+
+          {view === 'fav' && (
+            <div className="page-head">
+              <h1>お気に入り</h1>
+              <p>この端末に保存されています。リストごとパートナーに共有できます。</p>
+              {favs.ids.length > 0 && (
+                <button type="button" className="btn primary small" onClick={shareCurrent}>
+                  <Icon name="share" size={18} />
+                  このリストを共有
+                </button>
+              )}
+            </div>
+          )}
+
+          {view === 'shared' && (
+            <div className="page-head shared">
+              <h1>共有された部屋リスト</h1>
+              <p>気になる部屋はお気に入りに入れておくと、あとで見返せます。</p>
+              <div className="page-actions">
+                <button
+                  type="button"
+                  className="btn primary small"
+                  disabled={unsavedShared.length === 0}
+                  onClick={() => {
+                    favs.addMany(unsavedShared);
+                    setToast(`${unsavedShared.length}件をお気に入りに追加しました`);
+                  }}
+                >
+                  <Icon name="heart" size={18} />
+                  {unsavedShared.length ? 'すべてお気に入りに追加' : 'すべて追加済み'}
+                </button>
+                <button type="button" className="btn ghost small" onClick={() => goView('search')}>
+                  <Icon name="search" size={18} />
+                  ほかの部屋もさがす
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="toolbar">
+            <p className="count" aria-live="polite">
+              <b>{list.length.toLocaleString('ja-JP')}</b>件
+            </p>
+            {list.length > 1 && (
+              <label className="sort">
+                <span className="sr-only">並び替え</span>
+                <select className="sel small" value={cond.sort} onChange={(e) => change({ ...cond, sort: e.target.value as SortKey })}>
+                  {sorts.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+
+          {list.length === 0 ? (
+            view === 'search' ? (
+              <div className="empty">
+                <h2>条件に合う部屋が見つかりませんでした</h2>
+                <p>条件をひとつ外すと見つかるかもしれません。</p>
+                <div className="chips center">
+                  {activeChips.map((chip) => (
+                    <button type="button" className="chip" key={chip.key} onClick={() => change(chip.remove(cond))}>
+                      {chip.label}
+                      <Icon name="close" size={14} />
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="btn ghost small" onClick={() => change(cleared(cond))}>
+                  すべての条件を解除
+                </button>
+              </div>
+            ) : (
+              <div className="empty">
+                <h2>お気に入りはまだありません</h2>
+                <p>気になる部屋の ♡ を押すと、ここに保存されます。</p>
+                <button type="button" className="btn primary small" onClick={() => goView('search')}>
+                  <Icon name="search" size={18} />
+                  部屋をさがす
+                </button>
+              </div>
+            )
+          ) : (
+            <>
+              <div className="cards">
+                {shown.map((h) => (
+                  <PropertyCard
+                    key={h.p.id}
+                    hit={h}
+                    c={cond}
+                    href={buildUrl(cond, { view: 'search', ids: [], room: h.p.id })}
+                    fav={favs.ids.includes(h.p.id)}
+                    onFav={() => toggleFav(h.p.id)}
+                    onOpen={() => open({ t: 'room', id: h.p.id })}
+                  />
+                ))}
+              </div>
+              {list.length > limit && (
+                <button type="button" className="btn ghost more" onClick={() => setLimit(limit + PAGE)}>
+                  さらに表示する（残り{(list.length - limit).toLocaleString('ja-JP')}件）
+                </button>
+              )}
+            </>
+          )}
+
+          <p className="sample-note">掲載している物件は動作確認用のサンプルデータです。通勤時間は概算です。</p>
+        </main>
+      </div>
+
+      {stack.map((o, i) => {
+        const key = `${i}-${o.t}`;
+        switch (o.t) {
+          case 'filter':
+            return (
+              <FilterSheet key={key} section={o.section} count={hits.length} canClear={activeChips.length > 0} onClear={() => change(cleared(cond))} onClose={close}>
+                {filterPanel}
+              </FilterSheet>
+            );
+          case 'loc':
+            return <LocationPicker key={key} c={cond} tab={o.tab} count={hits.length} onChange={change} onClose={close} />;
+          case 'commute': {
+            const field = o.who === 'A' ? 'commuteA' : 'commuteB';
+            return (
+              <CommutePicker
+                key={key}
+                who={o.who}
+                current={cond[field]?.station ?? null}
+                onPick={(station) => {
+                  change({ ...cond, [field]: { station, max: cond[field]?.max ?? null } });
+                  close();
+                }}
+                onClose={close}
+              />
+            );
+          }
+          case 'room': {
+            const p = PROPERTY_BY_ID.get(o.id);
+            if (!p) return null;
+            return (
+              <PropertyDetail
+                key={key}
+                p={p}
+                c={cond}
+                fav={favs.ids.includes(p.id)}
+                onFav={() => toggleFav(p.id)}
+                onShare={() => open({ t: 'share', kind: 'room', id: p.id })}
+                onSplit={(split) => change({ ...cond, split })}
+                onPickCommute={(who) => open({ t: 'commute', who })}
+                onClose={close}
+              />
+            );
+          }
+          case 'share':
+            return <ShareSheet key={key} {...shareInfo(o)} onToast={setToast} onClose={close} />;
+        }
+      })}
+
+      {toast && (
+        <div className={top ? 'toast over' : 'toast'} role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FilterSheet(props: {
+  section?: string;
+  count: number;
+  canClear: boolean;
+  onClear: () => void;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const { section } = props;
+  useEffect(() => {
+    if (section) document.getElementById(`sec-${section}`)?.scrollIntoView({ block: 'start' });
+  }, [section]);
+
+  return (
+    <Sheet
+      title="絞り込み"
+      onClose={props.onClose}
+      action={
+        props.canClear && (
+          <button type="button" className="link-btn" onClick={props.onClear}>
+            すべて解除
+          </button>
+        )
+      }
+      footer={
+        <button type="button" className="btn primary" onClick={props.onClose} disabled={props.count === 0}>
+          {props.count === 0 ? '条件に合う部屋がありません' : `${props.count.toLocaleString('ja-JP')}件の部屋を見る`}
+        </button>
+      }
+    >
+      {props.children}
+    </Sheet>
+  );
+}

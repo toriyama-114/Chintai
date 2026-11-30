@@ -1,0 +1,318 @@
+import { useState } from 'react';
+import { COST_FEATURES, FEATURE_GROUPS } from '../data/properties';
+import {
+  AGE_STEPS,
+  AREA_STEPS,
+  COMMUTE_STEPS,
+  LAYOUT_OPTIONS,
+  NEW_STEPS,
+  RENT_STEPS,
+  STRUCT_OPTIONS,
+  TYPE_OPTIONS,
+  WALK_STEPS,
+  WHO_LABEL,
+  normalize,
+  type Commute,
+  type Conditions,
+  type Who,
+} from '../lib/conditions';
+import { Icon } from './Icon';
+
+interface Props {
+  c: Conditions;
+  onChange: (next: Conditions) => void;
+  onPickCommute: (who: Who) => void;
+  onPickLocation: (tab: 'area' | 'line') => void;
+}
+
+function toggled<T>(list: T[], v: T): T[] {
+  return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={onClick}>
+      {on && <Icon name="check" size={15} />}
+      {children}
+    </button>
+  );
+}
+
+function NumSelect(props: {
+  label: string;
+  value: number | null;
+  steps: number[];
+  empty: string;
+  format: (n: number) => string;
+  onChange: (v: number | null) => void;
+}) {
+  return (
+    <select
+      className="sel"
+      aria-label={props.label}
+      value={props.value ?? ''}
+      onChange={(e) => props.onChange(e.target.value === '' ? null : Number(e.target.value))}
+    >
+      <option value="">{props.empty}</option>
+      {props.steps.map((n) => (
+        <option key={n} value={n}>
+          {props.format(n)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** 通勤先 1 人分の行。クイックスタートと絞り込みの両方で使う。 */
+export function CommuteRow(props: {
+  who: Who;
+  value: Commute | null;
+  onPick: () => void;
+  onChange: (v: Commute | null) => void;
+}) {
+  const { who, value } = props;
+  return (
+    <div className="commute-row">
+      <span className={`who-badge ${who.toLowerCase()}`}>{who}</span>
+      <button type="button" className={value ? 'station-btn set' : 'station-btn'} onClick={props.onPick}>
+        <Icon name="train" size={18} />
+        <span>{value ? `${value.station}駅` : `${WHO_LABEL[who]}の通勤先を選ぶ`}</span>
+        <Icon name="right" size={16} />
+      </button>
+      {value && (
+        <>
+          <NumSelect
+            label={`${WHO_LABEL[who]}の通勤時間の上限`}
+            value={value.max}
+            steps={COMMUTE_STEPS}
+            empty="時間指定なし"
+            format={(n) => `${n}分以内`}
+            onChange={(max) => props.onChange({ ...value, max })}
+          />
+          <button type="button" className="icon-btn" aria-label={`${WHO_LABEL[who]}の通勤先を解除`} onClick={() => props.onChange(null)}>
+            <Icon name="close" size={18} />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function FilterPanel({ c, onChange, onPickCommute, onPickLocation }: Props) {
+  const set = (patch: Partial<Conditions>) => onChange(normalize({ ...c, ...patch }));
+  const popular = FEATURE_GROUPS[0];
+  const others = FEATURE_GROUPS.slice(1);
+  const otherIds = others.flatMap((g) => g.items.map(([id]) => id));
+  const [showAll, setShowAll] = useState(() => c.features.some((f) => otherIds.includes(f)));
+
+  const featureChips = (items: [string, string][]) => (
+    <div className="chips">
+      {items.map(([id, label]) => (
+        <Chip key={id} on={c.features.includes(id)} onClick={() => set({ features: toggled(c.features, id) })}>
+          {label}
+        </Chip>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="filter">
+      <section className="fsec" id="sec-commute">
+        <h3>ふたりの通勤先</h3>
+        <p className="hint">職場や学校の最寄り駅を入れると、それぞれの通勤時間で絞り込めます。</p>
+        <CommuteRow who="A" value={c.commuteA} onPick={() => onPickCommute('A')} onChange={(v) => set({ commuteA: v })} />
+        <CommuteRow who="B" value={c.commuteB} onPick={() => onPickCommute('B')} onChange={(v) => set({ commuteB: v })} />
+      </section>
+
+      <section className="fsec" id="sec-location">
+        <h3>エリア・沿線</h3>
+        <div className="loc-buttons">
+          <button type="button" className="station-btn" onClick={() => onPickLocation('area')}>
+            <Icon name="pin" size={18} />
+            <span>エリアから選ぶ</span>
+            <Icon name="right" size={16} />
+          </button>
+          <button type="button" className="station-btn" onClick={() => onPickLocation('line')}>
+            <Icon name="train" size={18} />
+            <span>沿線・駅から選ぶ</span>
+            <Icon name="right" size={16} />
+          </button>
+        </div>
+        {(c.areas.length > 0 || c.stations.length > 0) && (
+          <div className="picked">
+            {c.areas.map((a) => (
+              <button key={a} type="button" className="picked-chip" onClick={() => set({ areas: c.areas.filter((x) => x !== a) })}>
+                {a}
+                <Icon name="close" size={14} />
+              </button>
+            ))}
+            {c.stations.map((s) => (
+              <button key={s} type="button" className="picked-chip" onClick={() => set({ stations: c.stations.filter((x) => x !== s) })}>
+                {s}駅
+                <Icon name="close" size={14} />
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="fsec" id="sec-rent">
+        <h3>賃料</h3>
+        <div className="range-row">
+          <NumSelect label="賃料の下限" value={c.rentMin} steps={RENT_STEPS} empty="下限なし" format={(n) => `${n}万円`} onChange={(v) => set({ rentMin: v })} />
+          <span aria-hidden="true">〜</span>
+          <NumSelect label="賃料の上限" value={c.rentMax} steps={RENT_STEPS} empty="上限なし" format={(n) => `${n}万円`} onChange={(v) => set({ rentMax: v })} />
+        </div>
+        <div className="checks">
+          <label className="check">
+            <input type="checkbox" checked={c.inclFee} onChange={(e) => set({ inclFee: e.target.checked })} />
+            管理費・共益費込み
+          </label>
+          {COST_FEATURES.map(([id, label]) => (
+            <label className="check" key={id}>
+              <input type="checkbox" checked={c.features.includes(id)} onChange={() => set({ features: toggled(c.features, id) })} />
+              {label}
+            </label>
+          ))}
+        </div>
+
+        <div className="split-box">
+          <div className="split-head">
+            <span>家賃の負担割合</span>
+            {c.split !== 50 && (
+              <button type="button" className="link-btn" onClick={() => set({ split: 50 })}>
+                半分ずつに戻す
+              </button>
+            )}
+          </div>
+          <div className="split-values">
+            <span className="who-text a">Aさん {c.split}%</span>
+            <span className="who-text b">Bさん {100 - c.split}%</span>
+          </div>
+          <input
+            className="split-range"
+            type="range"
+            min={30}
+            max={70}
+            step={5}
+            value={c.split}
+            aria-label="Aさんの負担割合"
+            style={{ ['--pos' as string]: `${((c.split - 30) / 40) * 100}%` }}
+            onChange={(e) => set({ split: Number(e.target.value) })}
+          />
+          <p className="hint">物件ごとに、ひとりあたりの金額を表示します。</p>
+        </div>
+      </section>
+
+      <section className="fsec" id="sec-layout">
+        <h3>間取り</h3>
+        <div className="chips">
+          {LAYOUT_OPTIONS.map((o) => (
+            <Chip key={o.id} on={c.layouts.includes(o.id)} onClick={() => set({ layouts: toggled(c.layouts, o.id) })}>
+              {o.label}
+            </Chip>
+          ))}
+        </div>
+      </section>
+
+      <section className="fsec" id="sec-walk">
+        <h3>駅徒歩</h3>
+        <div className="chips">
+          <Chip on={c.walk === null} onClick={() => set({ walk: null })}>
+            指定なし
+          </Chip>
+          {WALK_STEPS.map((n) => (
+            <Chip key={n} on={c.walk === n} onClick={() => set({ walk: n })}>
+              {n}分以内
+            </Chip>
+          ))}
+        </div>
+      </section>
+
+      <section className="fsec" id="sec-area">
+        <h3>専有面積</h3>
+        <div className="range-row">
+          <NumSelect label="専有面積の下限" value={c.areaMin} steps={AREA_STEPS} empty="下限なし" format={(n) => `${n}㎡`} onChange={(v) => set({ areaMin: v })} />
+          <span aria-hidden="true">〜</span>
+          <NumSelect label="専有面積の上限" value={c.areaMax} steps={AREA_STEPS} empty="上限なし" format={(n) => `${n}㎡`} onChange={(v) => set({ areaMax: v })} />
+        </div>
+      </section>
+
+      <section className="fsec" id="sec-age">
+        <h3>築年数</h3>
+        <div className="chips">
+          <Chip on={c.age === null} onClick={() => set({ age: null })}>
+            指定なし
+          </Chip>
+          {AGE_STEPS.map((n) => (
+            <Chip key={n} on={c.age === n} onClick={() => set({ age: n })}>
+              {n === 0 ? '新築' : `${n}年以内`}
+            </Chip>
+          ))}
+        </div>
+      </section>
+
+      <section className="fsec" id="sec-building">
+        <h3>建物の種類</h3>
+        <div className="chips">
+          {TYPE_OPTIONS.map((o) => (
+            <Chip key={o.id} on={c.types.includes(o.id)} onClick={() => set({ types: toggled(c.types, o.id) })}>
+              {o.label}
+            </Chip>
+          ))}
+        </div>
+        <h4>建物構造</h4>
+        <div className="chips">
+          {STRUCT_OPTIONS.map((o) => (
+            <Chip key={o.id} on={c.structures.includes(o.id)} onClick={() => set({ structures: toggled(c.structures, o.id) })}>
+              {o.label}
+            </Chip>
+          ))}
+        </div>
+      </section>
+
+      <section className="fsec" id="sec-two">
+        <label className="switch-row">
+          <span>
+            <b>二人入居可の物件だけ</b>
+            <small>同棲できる物件に絞り込みます</small>
+          </span>
+          <input type="checkbox" className="switch" checked={c.twoOnly} onChange={(e) => set({ twoOnly: e.target.checked })} />
+        </label>
+      </section>
+
+      <section className="fsec" id="sec-features">
+        <h3>こだわり条件</h3>
+        <h4>{popular.title}</h4>
+        {featureChips(popular.items)}
+        {showAll ? (
+          others.map((g) => (
+            <div key={g.title}>
+              <h4>{g.title}</h4>
+              {featureChips(g.items)}
+            </div>
+          ))
+        ) : (
+          <button type="button" className="more-btn" onClick={() => setShowAll(true)}>
+            <Icon name="plus" size={16} />
+            すべてのこだわり条件を見る
+          </button>
+        )}
+      </section>
+
+      <section className="fsec" id="sec-new">
+        <h3>情報の新しさ</h3>
+        <div className="chips">
+          <Chip on={c.newDays === null} onClick={() => set({ newDays: null })}>
+            指定なし
+          </Chip>
+          {NEW_STEPS.map((n) => (
+            <Chip key={n} on={c.newDays === n} onClick={() => set({ newDays: n })}>
+              {n === 1 ? '本日の新着' : `${n}日以内`}
+            </Chip>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
