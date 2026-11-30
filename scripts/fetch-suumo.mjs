@@ -19,6 +19,7 @@ import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promis
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { updateConditionLog } from './board-log.mjs';
 import { acquireLock } from './lock.mjs';
 import { BlockedError, NotFoundError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
@@ -200,7 +201,20 @@ export async function fetchAll(options = {}) {
   }
 }
 
+/** 共有ボードの検索条件の変更を conditions.log に書き足し、この取得のログにも出す（失敗しても取得は続ける） */
+async function logConditionChanges() {
+  try {
+    const lines = await updateConditionLog();
+    if (!lines?.length) return;
+    log(`絞り込み条件の変更 ${lines.length / 2} 件を conditions.log に記録しました:`);
+    for (const line of lines) log(`  ${line}`);
+  } catch (err) {
+    log(`絞り込み条件の変更を記録できませんでした: ${err?.message ?? err}`);
+  }
+}
+
 async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only, scanOnly = false, scanMinutes } = {}) {
+  await logConditionChanges();
   const config = await loadConfig();
   const areas = (onlyAreas ?? config.areas ?? []).map(resolveArea);
   if (!areas.length) throw new Error('fetch.config.json: areas にエリアを 1 つ以上指定してください。');

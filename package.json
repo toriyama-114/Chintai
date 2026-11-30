@@ -7,6 +7,7 @@
     "start": "node scripts/start.mjs",
     "fetch": "node scripts/fetch-suumo.mjs",
     "publish-data": "node scripts/publish-data.mjs",
+    "conditions": "node scripts/board-log.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

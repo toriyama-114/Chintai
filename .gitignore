@@ -14,5 +14,6 @@ fetch.config.json
 data.key
 remote-link.txt
 
-# 取得の実行ログ
+# 取得の実行ログと、絞り込み条件の変更のログ（検索条件がそのまま入るので載せない）
 fetch*.log
+conditions.log
