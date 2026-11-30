@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acquireLock } from '../lock.mjs';
-import { applyScan, carryOver, roomKey, sameScope, scanFeature } from './scan.mjs';
+import { applyScan, carryOver, keptScans, roomKey, sameScope, scanFeature } from './scan.mjs';
 
 const room = (id, over = {}) => ({
   id,
@@ -108,6 +108,13 @@ describe('前回のデータからの引き継ぎ', () => {
     // 初めて見る部屋・SUUMO 以外の部屋は引き継がない
     expect(kept(room('s-brand-new', { floor: 7 }))).toBeNull();
     expect(kept(room('d1', { floor: 9 }))).toBeNull();
+  });
+
+  it('調べる対象から外した設備は、調べ済みでも選択肢に残さない', () => {
+    const previous = { share: '2026-12-01T00:00:00.000Z', wash: '2026-12-01T01:00:00.000Z', sink: '2026-12-01T02:00:00.000Z' };
+    expect(keptScans(previous, ['wash', 'sink', 'al'])).toEqual({ wash: previous.wash, sink: previous.sink });
+    expect(keptScans(previous, [])).toEqual({});
+    expect(keptScans(undefined, ['wash'])).toEqual({});
   });
 
   it('条件やエリアが変わったら、引き継がない', () => {

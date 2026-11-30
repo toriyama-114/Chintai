@@ -24,7 +24,7 @@ import { BlockedError, NotFoundError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
 import { fetchDroom } from './droom/fetch.mjs';
 import { parseDetail, parseList } from './suumo/parse.mjs';
-import { COMPUTED_FEATURES, applyScan, carryOver, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
+import { COMPUTED_FEATURES, applyScan, carryOver, keptScans, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = resolve(ROOT, 'fetch.config.json');
@@ -227,14 +227,16 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
   };
   // 設備の調査結果は、条件とエリアが前回と同じときだけ引き継ぐ
   const keepScan = !maxPages && sameScope(previous, conditions, areas.map((a) => a.name));
-  const featureScan = keepScan ? { ...(previous.featureScan ?? {}) } : {};
-  const kept = keepScan ? carryOver(previous.properties) : () => null;
-  /** 設備を調べ済みなら、新しく見つかった部屋の設備も追いかける */
-  const tracking = Object.keys(featureScan).length > 0;
   const scanList = (config.scanFeatures ?? []).filter((f) => {
     if (!FEATURE_CODES[f]) throw new Error(`fetch.config.json: scanFeatures の「${f}」は指定できません。`);
     return !COMPUTED_FEATURES.includes(f) && !conditions.features.includes(f);
   });
+  // scanFeatures から外した設備は、調べ済みでもアプリの選択肢から外す
+  const featureScan = keepScan ? keptScans(previous.featureScan, scanList) : {};
+  const droppedScans = keepScan ? Object.keys(previous.featureScan ?? {}).filter((f) => !(f in featureScan)) : [];
+  const kept = keepScan ? carryOver(previous.properties) : () => null;
+  /** 設備を調べ済みなら、新しく見つかった部屋の設備も追いかける */
+  const tracking = Object.keys(featureScan).length > 0;
   if (scanOnly && !keepScan) throw new Error('条件かエリアが前回の取得から変わっています。先に npm run fetch を実行してください。');
 
   const sources = config.sources ?? ['suumo'];
@@ -386,9 +388,14 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     }
   };
 
+  if (droppedScans.length) log(`調べる対象から外した設備を、選択肢から外します: ${droppedScans.join(', ')}`);
   if (!scanOnly) {
     await save();
     log(`${dataset.properties.length.toLocaleString('ja-JP')} 部屋を保存しました → public/data/properties.json`);
+  } else if (droppedScans.length) {
+    // 設備の調査だけを進めるときも、外した分はすぐに反映する
+    await save();
+    await upload();
   }
   const cut = scope.filter((x) => x.truncated);
   if (cut.length > 0) {

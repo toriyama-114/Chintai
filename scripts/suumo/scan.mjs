@@ -68,6 +68,14 @@ export function carryOver(previousProperties) {
   return (room) => byId.get(room.id) ?? byKey.get(roomKey(room)) ?? null;
 }
 
+/**
+ * 前回までの調査結果（設備 ID → 調べ終えた日時）のうち、いまも調べる対象になっている設備の分だけを残す。
+ * scanFeatures から外した設備は、ここで外れてアプリの選択肢に出なくなる（物件に付けた設備そのものは残す）。
+ */
+export function keptScans(previousScan, scanList) {
+  return Object.fromEntries(Object.entries(previousScan ?? {}).filter(([feature]) => scanList.includes(feature)));
+}
+
 /** 条件やエリアが前回と違えば、調べた結果は使い回せない（対象の部屋が大きく入れ替わるため） */
 export function sameScope(previous, conditions, areaNames) {
   if (!previous) return false;
