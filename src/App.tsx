@@ -5,6 +5,7 @@ import { CommutePicker, LocationPicker } from './components/Pickers';
 import { PropertyCard } from './components/PropertyCard';
 import { PropertyDetail } from './components/PropertyDetail';
 import { ShareSheet } from './components/ShareSheet';
+import { WardMap } from './components/WardMap';
 import { Sheet } from './components/Sheet';
 import { dataset, remoteStatus, truncationNote } from './data/dataset';
 import { SOURCE_LABEL } from './data/properties';
@@ -31,7 +32,7 @@ import { board, initialBoard } from './lib/board';
 import { createCondSync } from './lib/cond-sync';
 import { useFavorites } from './lib/favorites';
 
-type View = 'search' | 'fav' | 'shared';
+type View = 'search' | 'fav' | 'map' | 'shared';
 
 type ShareTarget = { kind: 'search' } | { kind: 'room'; id: string } | { kind: 'list'; ids: string[] };
 
@@ -61,13 +62,14 @@ function parseLocation() {
   const { byId } = dataset();
   const ids = (q.get('ids') ?? '').split('.').filter((id) => byId.has(id));
   const room = q.get('room');
-  const view: View = ids.length ? 'shared' : q.get('v') === 'fav' ? 'fav' : 'search';
+  const v = q.get('v');
+  const view: View = ids.length ? 'shared' : v === 'fav' || v === 'map' ? v : 'search';
   return { cond: fromParams(q), ids, view, room: room && byId.has(room) ? room : null };
 }
 
 function buildUrl(c: Conditions, o: { view: View; ids: string[]; room: string | null }): string {
   const q = toParams(c);
-  if (o.view === 'fav') q.set('v', 'fav');
+  if (o.view === 'fav' || o.view === 'map') q.set('v', o.view);
   if (o.view === 'shared' && o.ids.length) q.set('ids', o.ids.join('.'));
   if (o.room) q.set('room', o.room);
   const s = q.toString();
@@ -327,7 +329,7 @@ export default function App() {
   };
 
   const shareCurrent = () => {
-    if (view === 'search') open({ t: 'share', kind: 'search' });
+    if (view === 'search' || view === 'map') open({ t: 'share', kind: 'search' });
     else if (view === 'fav') {
       const ids = favIds.filter((id) => data.byId.has(id));
       if (ids.length) open({ t: 'share', kind: 'list', ids });
@@ -409,6 +411,10 @@ export default function App() {
                 {favIds.length > 0 && <span className="count-badge">{favIds.length}</span>}
               </span>
               お気に入り
+            </button>
+            <button type="button" className={view === 'map' ? 'on' : ''} aria-current={view === 'map'} onClick={() => goView('map')}>
+              <Icon name="map" size={22} />
+              マップ
             </button>
             <button type="button" onClick={shareCurrent}>
               <Icon name="share" size={22} />
@@ -522,83 +528,97 @@ export default function App() {
             </div>
           )}
 
-          <div className="toolbar">
-            <p className="count" aria-live="polite">
-              <b>{list.length.toLocaleString('ja-JP')}</b>件
-            </p>
-            {list.length > 1 && (
-              <label className="sort">
-                <span className="sr-only">並び替え</span>
-                <select className="sel small" value={cond.sort} onChange={(e) => change({ ...cond, sort: e.target.value as SortKey })}>
-                  {sorts.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-
-          {sourceNames.includes('・') && list.length > 0 && (
-            <p className="legend" aria-label="カードの色の意味">
-              <span>
-                <i className="suumo" />
-                SUUMO
-              </span>
-              <span>
-                <i className="droom" />
-                D-ROOM
-              </span>
-            </p>
+          {view === 'map' && (
+            <WardMap
+              c={cond}
+              onSearchWard={(ward) => {
+                change({ ...cond, areas: [ward], stations: [] });
+                goView('search');
+              }}
+            />
           )}
 
-          {list.length === 0 ? (
-            view === 'search' ? (
-              <div className="empty">
-                <h2>条件に合う部屋が見つかりませんでした</h2>
-                <p>条件をひとつ外すと見つかるかもしれません。</p>
-                <div className="chips center">
-                  {activeChips.map((chip) => (
-                    <button type="button" className="chip" key={chip.key} onClick={() => change(chip.remove(cond))}>
-                      {chip.label}
-                      <Icon name="close" size={14} />
-                    </button>
-                  ))}
-                </div>
-                <button type="button" className="btn ghost small" onClick={() => change(cleared(cond))}>
-                  すべての条件を解除
-                </button>
-              </div>
-            ) : (
-              <div className="empty">
-                <h2>お気に入りはまだありません</h2>
-                <p>気になる部屋の ♡ を押すと、ここに保存されます。</p>
-                <button type="button" className="btn primary small" onClick={() => goView('search')}>
-                  <Icon name="search" size={18} />
-                  部屋をさがす
-                </button>
-              </div>
-            )
-          ) : (
+          {view !== 'map' && (
             <>
-              <div className="cards">
-                {shown.map((h) => (
-                  <PropertyCard
-                    key={h.p.id}
-                    hit={h}
-                    c={cond}
-                    href={buildUrl(linkCond, { view: 'search', ids: [], room: h.p.id })}
-                    fav={favIds.includes(h.p.id)}
-                    onFav={() => toggleFav(h.p.id)}
-                    onOpen={() => open({ t: 'room', id: h.p.id })}
-                  />
-                ))}
+              <div className="toolbar">
+                <p className="count" aria-live="polite">
+                  <b>{list.length.toLocaleString('ja-JP')}</b>件
+                </p>
+                {list.length > 1 && (
+                  <label className="sort">
+                    <span className="sr-only">並び替え</span>
+                    <select className="sel small" value={cond.sort} onChange={(e) => change({ ...cond, sort: e.target.value as SortKey })}>
+                      {sorts.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
-              {list.length > limit && (
-                <button type="button" className="btn ghost more" onClick={() => setLimit(limit + PAGE)}>
-                  さらに表示する（残り{(list.length - limit).toLocaleString('ja-JP')}件）
-                </button>
+
+              {sourceNames.includes('・') && list.length > 0 && (
+                <p className="legend" aria-label="カードの色の意味">
+                  <span>
+                    <i className="suumo" />
+                    SUUMO
+                  </span>
+                  <span>
+                    <i className="droom" />
+                    D-ROOM
+                  </span>
+                </p>
+              )}
+
+              {list.length === 0 ? (
+                view === 'search' ? (
+                  <div className="empty">
+                    <h2>条件に合う部屋が見つかりませんでした</h2>
+                    <p>条件をひとつ外すと見つかるかもしれません。</p>
+                    <div className="chips center">
+                      {activeChips.map((chip) => (
+                        <button type="button" className="chip" key={chip.key} onClick={() => change(chip.remove(cond))}>
+                          {chip.label}
+                          <Icon name="close" size={14} />
+                        </button>
+                      ))}
+                    </div>
+                    <button type="button" className="btn ghost small" onClick={() => change(cleared(cond))}>
+                      すべての条件を解除
+                    </button>
+                  </div>
+                ) : (
+                  <div className="empty">
+                    <h2>お気に入りはまだありません</h2>
+                    <p>気になる部屋の ♡ を押すと、ここに保存されます。</p>
+                    <button type="button" className="btn primary small" onClick={() => goView('search')}>
+                      <Icon name="search" size={18} />
+                      部屋をさがす
+                    </button>
+                  </div>
+                )
+              ) : (
+                <>
+                  <div className="cards">
+                    {shown.map((h) => (
+                      <PropertyCard
+                        key={h.p.id}
+                        hit={h}
+                        c={cond}
+                        href={buildUrl(linkCond, { view: 'search', ids: [], room: h.p.id })}
+                        fav={favIds.includes(h.p.id)}
+                        onFav={() => toggleFav(h.p.id)}
+                        onOpen={() => open({ t: 'room', id: h.p.id })}
+                      />
+                    ))}
+                  </div>
+                  {list.length > limit && (
+                    <button type="button" className="btn ghost more" onClick={() => setLimit(limit + PAGE)}>
+                      さらに表示する（残り{(list.length - limit).toLocaleString('ja-JP')}件）
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}

@@ -39,6 +39,7 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  map: <path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5zm0 0v13m6-11v13" />,
   send: <path d="M20.5 3.5 10 14m10.5-10.5-6.5 17-4-7-7-4z" />,
 };
 

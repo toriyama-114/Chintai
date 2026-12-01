@@ -156,7 +156,7 @@ ul {
   bottom: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   height: calc(var(--tab-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   background: var(--surface);
@@ -1942,4 +1942,278 @@ h4 {
 
 .no-data h1 {
   font-size: 18px;
+}
+
+/* ---- 区ごとのマップ ---- */
+
+.wardmap .seg {
+  margin: 10px 0 12px;
+}
+
+.wardmap-sub {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.wardmap-svg {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  margin: 8px auto 4px;
+  /* 区を選んでも、タップのたびに青い枠が出ないようにする（キーボード操作のときだけ枠を出す） */
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wardmap-area {
+  stroke: var(--bg);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.12s;
+}
+
+.wardmap-area:focus-visible {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+@media (hover: hover) {
+  .wardmap-area:hover {
+    opacity: 0.82;
+  }
+}
+
+.wardmap-picked {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.wardmap-label {
+  font-size: 31px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.wardmap-legend {
+  display: grid;
+  gap: 6px;
+  max-width: 340px;
+  margin: 0 auto;
+  font-size: 11.5px;
+  color: var(--sub);
+  text-align: center;
+}
+
+.wardmap-legend ol {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+  text-align: left;
+}
+
+.wardmap-legend li {
+  display: grid;
+  gap: 2px;
+}
+
+.wardmap-legend i {
+  height: 10px;
+  border-radius: 2px;
+}
+
+.wardmap-legend small {
+  font-size: 10.5px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.wardmap-nodata {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--sub);
+}
+
+.wardmap-nodata i {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+}
+
+.wardmap-detail {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.wardmap-detail h2 {
+  font-size: 18px;
+}
+
+.wardmap-empty {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.wardmap-figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.wardmap-figures > div {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.wardmap-figures > div.on {
+  border-color: var(--ink);
+}
+
+.wardmap-figures dt {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.wardmap-figures dd {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.wardmap-rank {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.wardmap-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.wardmap-table th,
+.wardmap-table td {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+
+.wardmap-table th {
+  font-weight: 400;
+  text-align: left;
+  color: var(--sub);
+}
+
+.wardmap-table td {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wardmap-list {
+  margin-top: 20px;
+}
+
+.wardmap-list h2 {
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+
+.wardmap-list ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wardmap-list button {
+  display: grid;
+  grid-template-columns: 22px 4.6em 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.wardmap-list button.on {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.wardmap-no {
+  font-size: 12px;
+  color: var(--mute);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.wardmap-name {
+  font-weight: 700;
+}
+
+.wardmap-bar {
+  height: 10px;
+}
+
+.wardmap-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+}
+
+.wardmap-value {
+  min-width: 4.6em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.wardmap-note {
+  margin-top: 16px;
+  font-size: 11.5px;
+  color: var(--mute);
+}
+
+@media (min-width: 960px) {
+  .wardmap-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+  }
+
+  .wardmap-list {
+    margin-top: 0;
+  }
+
+  .wardmap .seg {
+    max-width: 360px;
+  }
+
+  .wardmap-list button:hover {
+    background: #f1ede6;
+  }
 }
