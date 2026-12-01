@@ -251,6 +251,7 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
         {caps.structure && (
           <>
             <h4>建物構造</h4>
+            <p className="hint">鉄筋系は RC・SRC（鉄筋コンクリートなど）、鉄骨系は鉄骨・軽量鉄骨です。</p>
             <div className="chips">
               {STRUCT_OPTIONS.map((o) => (
                 <Chip key={o.id} on={c.structures.includes(o.id)} onClick={() => set({ structures: toggled(c.structures, o.id) })}>

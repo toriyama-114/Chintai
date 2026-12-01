@@ -3,7 +3,7 @@ import { dataset, fromRaw, setDataset, truncationNote, type FetchScope } from '.
 import type { Property } from '../data/properties';
 import { ALL_STATIONS, LINES, WARDS, canonicalStation, lineByName } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
-import { DEFAULTS, chips, cleared, fromParams, hasConditionParams, initialCost, search, toParams, type Conditions } from './conditions';
+import { DEFAULTS, chips, cleared, fromParams, hasConditionParams, initialCost, search, toParams, type Conditions, structGroup } from './conditions';
 
 // テストでは、テスト用の物件データが入っている（src/test-setup.ts）
 const PROPERTIES = dataset().properties;
@@ -382,5 +382,15 @@ describe('絞り込みに出すこだわり条件（実データ）', () => {
     } finally {
       setDataset(saved);
     }
+  });
+});
+
+describe('建物の構造', () => {
+  it('サイトごとに違う表記を、鉄筋系・鉄骨系・木造に分ける', () => {
+    for (const s of ['鉄筋系', '鉄筋コン', '鉄骨鉄筋', '鉄筋コンクリート造', '鉄骨鉄筋コンクリート造', 'RC', 'SRC']) expect(structGroup(s)).toBe('rc');
+    for (const s of ['鉄骨系', '鉄骨', '軽量鉄骨', '鉄骨造', '軽量鉄骨造']) expect(structGroup(s)).toBe('steel');
+    expect(structGroup('木造')).toBe('wood');
+    expect(structGroup('ブロック・その他')).toBe('other');
+    expect(structGroup(null)).toBe(null);
   });
 });

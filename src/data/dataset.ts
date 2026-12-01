@@ -30,6 +30,8 @@ export interface FetchScope {
   scanned: Record<string, string>;
   /** 調べる予定の設備（fetch.config.json の scanFeatures）。調べ終えていないものも含む */
   planned: string[];
+  /** 全物件の構造を調べ終えている（構造で絞り込んだ一覧を、4 つの区分すべてについて読み終えた） */
+  structureScanned?: boolean;
 }
 
 export interface Dataset {
@@ -102,7 +104,8 @@ export function buildDataset(properties: Property[], updatedAt: string | null, s
     scope,
     caps: {
       twoOkComplete: properties.every((p) => p.twoOk !== null),
-      structure: properties.every((p) => p.structure !== null),
+      // 調べたあとに載った部屋など、構造がまだ分からない物件が少し混じることがある（構造で絞り込むと出なくなる）
+      structure: Boolean(scope?.structureScanned) || properties.every((p) => p.structure !== null),
       features,
       pending,
       newDays: properties.some((p) => p.daysAgo !== null),
@@ -127,6 +130,7 @@ interface RawDataset {
   areas: FetchScope['areas'];
   conditions: FetchScope['conditions'];
   featureScan?: Record<string, string>;
+  structureScan?: Record<string, string>;
   scanFeatures?: string[];
   properties: RawProperty[];
 }
@@ -171,6 +175,7 @@ export function fromRaw(raw: RawDataset, now = Date.now()): Dataset {
     conditions: raw.conditions,
     scanned: raw.featureScan ?? {},
     planned: raw.scanFeatures ?? [],
+    structureScanned: ['rc', 'steel', 'wood', 'other'].every((g) => Boolean(raw.structureScan?.[g])),
   });
 }
 

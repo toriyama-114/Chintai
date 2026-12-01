@@ -36,6 +36,7 @@
     "pet",
     "park"
   ],
+  "scanStructure": true,
   "detailsPerRun": 1000,
   "scanMinutesPerRun": 30
 }

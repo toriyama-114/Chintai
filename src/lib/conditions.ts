@@ -90,11 +90,24 @@ export const TYPE_OPTIONS: { id: BuildingType; code: string; label: string }[] =
   { id: 'house', code: 'h', label: '一戸建て' },
 ];
 
-export const STRUCT_OPTIONS: { id: StructGroup; label: string; match: string[] }[] = [
-  { id: 'rc', label: '鉄筋系', match: ['RC', 'SRC'] },
-  { id: 'steel', label: '鉄骨系', match: ['鉄骨', '軽量鉄骨'] },
-  { id: 'wood', label: '木造', match: ['木造'] },
+export const STRUCT_OPTIONS: { id: StructGroup; label: string }[] = [
+  { id: 'rc', label: '鉄筋系' },
+  { id: 'steel', label: '鉄骨系' },
+  { id: 'wood', label: '木造' },
 ];
+
+/**
+ * 物件の構造の表記を、絞り込みの 3 つの区分に分ける。どれでもなければ（ブロック造など）'other'、分からなければ null。
+ * 表記はサイトによって違う（鉄筋コン・鉄骨鉄筋コンクリート造・RC・軽量鉄骨造 など）。
+ * 「鉄骨鉄筋」は鉄筋系なので、鉄筋を先に見る。
+ */
+export function structGroup(structure: string | null): StructGroup | 'other' | null {
+  if (!structure) return null;
+  if (structure.includes('木')) return 'wood';
+  if (/鉄筋|RC/i.test(structure)) return 'rc';
+  if (structure.includes('鉄骨')) return 'steel';
+  return 'other';
+}
 
 const SORT_KEYS: SortKey[] = ['rec', 'cheap', 'pricey', 'wide', 'newer', 'near', 'fresh', 'commute', 'fair'];
 
@@ -172,7 +185,7 @@ export function annotate(p: Property, c: Conditions): Hit {
   };
 }
 
-function matches(h: Hit, c: Conditions, layoutSet: Set<Layout> | null, structSet: Set<string> | null): boolean {
+function matches(h: Hit, c: Conditions, layoutSet: Set<Layout> | null, structSet: Set<string | null> | null): boolean {
   const p = h.p;
   if (c.twoOnly && p.twoOk === false) return false;
 
@@ -192,7 +205,7 @@ function matches(h: Hit, c: Conditions, layoutSet: Set<Layout> | null, structSet
   if (c.areaMax !== null && p.area > c.areaMax) return false;
   if (c.age !== null && p.age > c.age) return false;
   if (c.types.length && !c.types.includes(p.type)) return false;
-  if (structSet && !(p.structure && structSet.has(p.structure))) return false;
+  if (structSet && !structSet.has(structGroup(p.structure))) return false;
   if (c.newDays !== null && (p.daysAgo === null || p.daysAgo >= c.newDays)) return false;
   for (const f of c.features) if (!p.features.includes(f)) return false;
 
@@ -248,9 +261,7 @@ export function search(c: Conditions, list: Property[] = dataset().properties): 
   const layoutSet = c.layouts.length
     ? new Set(LAYOUT_OPTIONS.filter((o) => c.layouts.includes(o.id)).flatMap((o) => o.match))
     : null;
-  const structSet = c.structures.length
-    ? new Set(STRUCT_OPTIONS.filter((o) => c.structures.includes(o.id)).flatMap((o) => o.match))
-    : null;
+  const structSet = c.structures.length ? new Set<string | null>(c.structures) : null;
   // 準備中のこだわり条件（まだ全物件について調べ終えていないもの）は、選ばれていても絞り込みには使わない
   const usable = dataset().caps.features;
   const effective = c.features.every((f) => usable.has(f)) ? c : { ...c, features: c.features.filter((f) => usable.has(f)) };

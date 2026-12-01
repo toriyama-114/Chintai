@@ -16,16 +16,43 @@ export const COMPUTED_FEATURES = ['f2', 'top', 'nodep', 'nokey'];
  */
 export const roomKey = (r) => [r.address, r.floor, r.rent, r.layoutLabel, r.area, r.age ?? 0].join('|');
 
-/** 設備 feature で絞り込んだ一覧を最後まで読み、出てきた部屋の ID とキーを集める */
-export async function scanFeature({ client, areas, config, feature, buildListPath, pageLimit, pageSize, log = () => {}, parse = parseList }) {
+/**
+ * 建物の構造。SUUMO の一覧は構造（kz）でも絞り込めるので、設備と同じやり方で全物件に付ける。
+ * 4 つを合わせると全物件になる。件数の少ないものから調べる。
+ */
+export const STRUCT_SCANS = [
+  { id: 'other', kz: '4', label: 'ブロック・その他' },
+  { id: 'wood', kz: '3', label: '木造' },
+  { id: 'steel', kz: '2', label: '鉄骨系' },
+  { id: 'rc', kz: '1', label: '鉄筋系' },
+];
+
+/**
+ * 設備 feature（または追加の絞り込み query）で絞り込んだ一覧を最後まで読み、出てきた部屋の ID とキーを集める。
+ * query は一覧の URL に足すクエリ（構造の「kz=1」など）。label はログに出す名前。
+ */
+export async function scanFeature({
+  client,
+  areas,
+  config,
+  feature = null,
+  query = '',
+  label = `設備 ${feature}`,
+  buildListPath,
+  pageLimit,
+  pageSize,
+  log = () => {},
+  parse = parseList,
+}) {
   const ids = new Set();
   const keys = new Set();
   let pages = 0;
-  const scanConfig = { ...config, features: [...new Set([...(config.features ?? []), feature])] };
+  const scanConfig = feature ? { ...config, features: [...new Set([...(config.features ?? []), feature])] } : config;
+  const pathOf = (area, page) => buildListPath(area, scanConfig, page) + (query ? `&${query}` : '');
   for (const area of areas) {
     let page = 1;
     for (; page <= pageLimit; page++) {
-      const result = parse(await client.get(buildListPath(area, scanConfig, page)));
+      const result = parse(await client.get(pathOf(area, page)));
       pages++;
       for (const room of result.rooms) {
         ids.add(room.id);
@@ -33,8 +60,8 @@ export async function scanFeature({ client, areas, config, feature, buildListPat
       }
       if (result.buildings < pageSize) break;
     }
-    if (page > pageLimit) throw new Error(`${area.name} が ${pageLimit} ページを超えたため、設備「${feature}」を最後まで調べられませんでした。`);
-    log(`設備 ${feature}: ${area.name} まで完了（${pages} ページ・${ids.size.toLocaleString('ja-JP')} 部屋）`);
+    if (page > pageLimit) throw new Error(`${area.name} が ${pageLimit} ページを超えたため、${label}を最後まで調べられませんでした。`);
+    log(`${label}: ${area.name} まで完了（${pages} ページ・${ids.size.toLocaleString('ja-JP')} 部屋）`);
   }
   return { ids, keys, pages };
 }
@@ -52,8 +79,23 @@ export function applyScan(properties, feature, hits) {
 }
 
 /**
+ * 構造で絞り込んだ一覧に出てきた部屋に、構造（鉄筋系・鉄骨系 など）を付ける（SUUMO の物件だけ）。付けた件数を返す。
+ * 詳細ページから読んだ細かい構造（鉄筋コン など）がすでにあれば、そちらを残す。
+ */
+export function applyStructure(properties, label, hits) {
+  let tagged = 0;
+  for (const p of properties) {
+    if ((p.source ?? 'suumo') !== 'suumo') continue;
+    if (!hits.ids.has(p.id) && !hits.keys.has(roomKey(p))) continue;
+    tagged++;
+    if (!p.structure) p.structure = label;
+  }
+  return tagged;
+}
+
+/**
  * 前回のデータから設備の情報を引き継ぐための索引。
- * 返す関数に部屋を渡すと、前回その部屋に付いていた { features, fx } を返す（初めて見る部屋なら null）。
+ * 返す関数に部屋を渡すと、前回その部屋に付いていた { features, fx, structure } を返す（初めて見る部屋なら null）。
  * fx: true = 詳細ページから設備を読んだ / false = まだ読めていない（次回読む）/ 無し = 設備ごとの調査で分かっている
  */
 export function carryOver(previousProperties) {
@@ -61,7 +103,7 @@ export function carryOver(previousProperties) {
   const byKey = new Map();
   for (const p of previousProperties) {
     if ((p.source ?? 'suumo') !== 'suumo') continue;
-    const kept = { features: p.features.filter((f) => !COMPUTED_FEATURES.includes(f)), fx: p.fx };
+    const kept = { features: p.features.filter((f) => !COMPUTED_FEATURES.includes(f)), fx: p.fx, structure: p.structure ?? null };
     byId.set(p.id, kept);
     byKey.set(roomKey(p), kept);
   }

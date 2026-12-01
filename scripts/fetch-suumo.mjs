@@ -12,6 +12,7 @@
 //   SUUMO の一覧には設備が載っていないので、fetch.config.json の scanFeatures に挙げた設備ごとに
 //   「その設備で絞り込んだ一覧」を取り直して、全物件に設備を付ける（scripts/suumo/scan.mjs）。
 //   一度調べた設備は次回以降に引き継ぎ、新しく見つかった部屋だけ詳細ページから設備を読む。
+//   建物の構造（鉄筋系・鉄骨系・木造）も、同じやり方で全物件に付ける（fetch.config.json で "scanStructure": false にすると調べない）。
 //
 // 取得したデータは自分たちだけで使うためのもの。public/data/ は .gitignore に入れてあり、
 // リポジトリにも公開サイトにも載らない。
@@ -25,7 +26,7 @@ import { BlockedError, NotFoundError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
 import { fetchDroom } from './droom/fetch.mjs';
 import { parseDetail, parseList } from './suumo/parse.mjs';
-import { COMPUTED_FEATURES, applyScan, carryOver, keptScans, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
+import { COMPUTED_FEATURES, STRUCT_SCANS, applyScan, applyStructure, carryOver, keptScans, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = resolve(ROOT, 'fetch.config.json');
@@ -156,7 +157,7 @@ function toProperty(room, area, config, detail, firstSeen, kept = null, tracking
     area: room.area,
     age: room.age ?? 0,
     type: room.type,
-    structure: detail?.structure ?? null,
+    structure: detail?.structure ?? kept?.structure ?? null,
     floor: room.floor,
     floors: room.floors ?? 1,
     direction: detail?.direction ?? null,
@@ -248,9 +249,11 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
   // scanFeatures から外した設備は、調べ済みでもアプリの選択肢から外す
   const featureScan = keepScan ? keptScans(previous.featureScan, scanList) : {};
   const droppedScans = keepScan ? Object.keys(previous.featureScan ?? {}).filter((f) => !(f in featureScan)) : [];
+  /** 構造ごとの調査を終えた日時（rc / steel / wood / other → ISO 形式）。4 つそろうと、アプリで構造の絞り込みが使える */
+  const structureScan = keepScan ? { ...(previous.structureScan ?? {}) } : {};
   const kept = keepScan ? carryOver(previous.properties) : () => null;
-  /** 設備を調べ済みなら、新しく見つかった部屋の設備も追いかける */
-  const tracking = Object.keys(featureScan).length > 0;
+  /** 設備や構造を調べ済みなら、新しく見つかった部屋の分も詳細ページから追いかける */
+  const tracking = Object.keys(featureScan).length + Object.keys(structureScan).length > 0;
   if (scanOnly && !keepScan) throw new Error('条件かエリアが前回の取得から変わっています。先に npm run fetch を実行してください。');
 
   const sources = config.sources ?? ['suumo'];
@@ -382,6 +385,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     areas: scanOnly ? previous.areas : scope,
     /** 設備ごとの調査を終えた日時（設備 ID → ISO 形式）。ここにある設備は、アプリで絞り込みに使える */
     featureScan,
+    structureScan,
     /** 調べる予定の設備（fetch.config.json の scanFeatures）。アプリが「まだ調べ終わっていない設備がある」ことを知るために持たせる */
     scanFeatures: scanList,
     properties: all,
@@ -428,21 +432,48 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
   // ---- こだわり条件（設備）の調査 ----
   // まだ調べていない設備を、時間の目安に収まる分だけ進める。1 つ終わるごとに保存・アップロードするので、
   // 途中で止めても終わった分は残り、アプリではその設備から順に絞り込みに使えるようになる。
-  const todo = scanList.filter((f) => !featureScan[f]);
+  // 建物の構造も同じやり方で調べる（構造で絞り込んだ一覧に出てきた部屋に、その構造を付ける）。構造を先に調べる。
+  const todo = [
+    ...(config.scanStructure === false ? [] : STRUCT_SCANS.filter((s) => !structureScan[s.id])).map((s) => ({
+      label: `構造 ${s.label}`,
+      scan: { query: `kz=${s.kz}` },
+      apply(hits) {
+        // 詳細ページから構造が分かっている部屋が、どの区分に出てきたかをログに残す（区分の対応を確かめられるように）
+        const known = {};
+        for (const p of dataset.properties) {
+          if ((p.source ?? 'suumo') !== 'suumo' || !p.structure) continue;
+          if (hits.ids.has(p.id) || hits.keys.has(roomKey(p))) known[p.structure] = (known[p.structure] ?? 0) + 1;
+        }
+        const breakdown = Object.entries(known).map(([name, n]) => `${name} ${n}`);
+        if (breakdown.length) log(`${s.label} に出てきた部屋の、詳細ページでの構造: ${breakdown.join(' / ')}`);
+        structureScan[s.id] = new Date().toISOString();
+        return applyStructure(dataset.properties, s.label, hits);
+      },
+    })),
+    ...scanList
+      .filter((f) => !featureScan[f])
+      .map((feature) => ({
+        label: `設備 ${feature}`,
+        scan: { feature },
+        apply(hits) {
+          featureScan[feature] = new Date().toISOString();
+          return applyScan(dataset.properties, feature, hits);
+        },
+      })),
+  ];
   const minutes = scanMinutes ?? (scanOnly ? Infinity : config.scanMinutesPerRun ?? SCAN_MINUTES_PER_RUN);
   if (todo.length && sources.includes('suumo') && !maxPages && !onlyAreas && minutes > 0) {
-    log(`設備の調査: 残り ${todo.length} 項目（${todo.join(', ')}）`);
+    log(`設備の調査: 残り ${todo.length} 項目（${todo.map((t) => t.label).join(', ')}）`);
     const started = Date.now();
     let finished = 0;
-    for (const feature of todo) {
+    for (const step of todo) {
       if (Date.now() - started > minutes * 60_000) break;
       try {
-        const hits = await scanFeature({ client, areas, config, feature, buildListPath, pageLimit: SAFETY_PAGES, pageSize: PAGE_SIZE, log });
-        const tagged = applyScan(dataset.properties, feature, hits);
-        featureScan[feature] = new Date().toISOString();
+        const hits = await scanFeature({ client, areas, config, ...step.scan, label: step.label, buildListPath, pageLimit: SAFETY_PAGES, pageSize: PAGE_SIZE, log });
+        const tagged = step.apply(hits);
         await save();
         finished++;
-        log(`設備 ${feature}: ${tagged.toLocaleString('ja-JP')} 部屋に付けました（${hits.pages} ページ）。残り ${todo.length - finished} 項目`);
+        log(`${step.label}: ${tagged.toLocaleString('ja-JP')} 部屋に付けました（${hits.pages} ページ）。残り ${todo.length - finished} 項目`);
         await upload();
       } catch (err) {
         log(`設備の調査を中断しました（終わった分は保存済みです）: ${err?.message ?? err}`);

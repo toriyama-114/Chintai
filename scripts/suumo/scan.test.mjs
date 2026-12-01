@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acquireLock } from '../lock.mjs';
-import { applyScan, carryOver, keptScans, roomKey, sameScope, scanFeature } from './scan.mjs';
+import { applyScan, applyStructure, carryOver, keptScans, roomKey, sameScope, scanFeature } from './scan.mjs';
 
 const room = (id, over = {}) => ({
   id,
@@ -96,15 +96,15 @@ describe('設備の調査結果の反映', () => {
 });
 
 describe('前回のデータからの引き継ぎ', () => {
-  it('同じ部屋なら、調べた設備と印を引き継ぐ。階や敷金から計算する条件は引き継がない', () => {
+  it('同じ部屋なら、調べた設備・構造と印を引き継ぐ。階や敷金から計算する条件は引き継がない', () => {
     const kept = carryOver([
       property('s1', { features: ['bt', 'f2', 'nodep', 'al', 'pet'] }),
-      property('s2', { floor: 3, features: ['bt', 'wash'], fx: true }),
+      property('s2', { floor: 3, features: ['bt', 'wash'], fx: true, structure: '鉄筋系' }),
       { ...property('d1', { floor: 9 }), source: 'droom', features: ['al'] },
     ]);
-    expect(kept(room('s1'))).toEqual({ features: ['bt', 'al', 'pet'], fx: undefined });
+    expect(kept(room('s1'))).toEqual({ features: ['bt', 'al', 'pet'], fx: undefined, structure: null });
     // ID が変わっても、同じ部屋なら引き継ぐ
-    expect(kept(room('s-new-id', { floor: 3 }))).toEqual({ features: ['bt', 'wash'], fx: true });
+    expect(kept(room('s-new-id', { floor: 3 }))).toEqual({ features: ['bt', 'wash'], fx: true, structure: '鉄筋系' });
     // 初めて見る部屋・SUUMO 以外の部屋は引き継がない
     expect(kept(room('s-brand-new', { floor: 7 }))).toBeNull();
     expect(kept(room('d1', { floor: 9 }))).toBeNull();
@@ -148,5 +148,18 @@ describe('取得の重複を防ぐロック', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('構造の調査', () => {
+  it('一覧に出てきた部屋に構造を付ける。詳細ページで分かっている構造は残す', () => {
+    const base = { address: 'x', floor: 1, rent: 1, layoutLabel: '1K', area: 20, age: 1, features: [] };
+    const properties = [
+      { ...base, id: 's1', structure: null },
+      { ...base, id: 's2', address: 'y', structure: '鉄骨鉄筋' },
+      { ...base, id: 's3', address: 'z', structure: null },
+    ];
+    expect(applyStructure(properties, '鉄筋系', { ids: new Set(['s1', 's2']), keys: new Set() })).toBe(2);
+    expect(properties.map((p) => p.structure)).toEqual(['鉄筋系', '鉄骨鉄筋', null]);
   });
 });
