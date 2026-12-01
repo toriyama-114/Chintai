@@ -157,6 +157,10 @@ export function parseList(html) {
 
   return {
     rooms,
+    /** 次のページへのリンク（「次へ」）があるか */
+    hasNext: /<p class="pagination-parts">(?:(?!<\/p>)[\s\S])*?次へ/.test(html),
+    /** ページを最後まで受け取れているか（途中で切れた HTML は、建物の数が足りなくなる） */
+    complete: /<\/html>/i.test(html),
     buildings: blocks.length,
     total: Number((html.match(/paginate_set-hit">\s*([\d,]+)/) ?? [])[1]?.replace(/,/g, '') ?? 0),
   };

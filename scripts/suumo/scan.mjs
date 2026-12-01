@@ -17,6 +17,26 @@ export const COMPUTED_FEATURES = ['f2', 'top', 'nodep', 'nokey'];
 export const roomKey = (r) => [r.address, r.floor, r.rent, r.layoutLabel, r.area, r.age ?? 0].join('|');
 
 /**
+ * 一覧を 1 ページ読む。→ parse の結果に more（次のページがあるか）を足したもの。
+ *
+ * 続きがあるかは「次へ」のリンクで決める。建物の数では決めない。
+ * SUUMO は、途中のページでもまれに 1 ページぶんに満たない一覧を返すことがあり、
+ * そこで終わりと見なすと、そのエリアの残りを読み飛ばしてしまうため。
+ * 念のため、最後のページに見えたときはもう一度読んで確かめる（エリアごとに 1 回だけ余分に読む）。
+ */
+export async function readListPage({ client, path, pageSize, parse = parseList }) {
+  const read = async () => {
+    for (let attempt = 0; ; attempt++) {
+      const result = parse(await client.get(path));
+      if (result.complete !== false) return { ...result, more: result.hasNext ?? result.buildings >= pageSize };
+      if (attempt >= 2) throw new Error('一覧のページを最後まで受け取れませんでした。');
+    }
+  };
+  const first = await read();
+  return first.more ? first : read();
+}
+
+/**
  * 建物の構造。SUUMO の一覧は構造（kz）でも絞り込めるので、設備と同じやり方で全物件に付ける。
  * 4 つを合わせると全物件になる。
  * 同じ部屋を別々の不動産会社が違う構造で載せていることがあるので、件数の多いものから調べる
@@ -29,6 +49,8 @@ export const STRUCT_SCANS = [
   { id: 'other', kz: '4', label: 'ブロック・その他' },
 ];
 const GROUP_LABELS = new Set(STRUCT_SCANS.map((s) => s.label));
+/** 「その他」は、構造をきちんと入力していない掲載に多い。ほかの掲載で具体的な構造が分かるなら、そちらを使う */
+const VAGUE_LABEL = 'ブロック・その他';
 
 /**
  * 設備 feature（または追加の絞り込み query）で絞り込んだ一覧を最後まで読み、出てきた部屋の ID とキーを集める。
@@ -55,13 +77,13 @@ export async function scanFeature({
   for (const area of areas) {
     let page = 1;
     for (; page <= pageLimit; page++) {
-      const result = parse(await client.get(pathOf(area, page)));
+      const result = await readListPage({ client, path: pathOf(area, page), pageSize, parse });
       pages++;
       for (const room of result.rooms) {
         ids.add(room.id);
         keys.add(roomKey(room));
       }
-      if (result.buildings < pageSize) break;
+      if (!result.more) break;
     }
     if (page > pageLimit) throw new Error(`${area.name} が ${pageLimit} ページを超えたため、${label}を最後まで調べられませんでした。`);
     log(`${label}: ${area.name} まで完了（${pages} ページ・${ids.size.toLocaleString('ja-JP')} 部屋）`);
@@ -84,20 +106,23 @@ export function applyScan(properties, feature, hits) {
 /**
  * 構造で絞り込んだ一覧に出てきた部屋に、構造（鉄筋系・鉄骨系 など）を付ける（SUUMO の物件だけ）。付けた件数を返す。
  * - 詳細ページから読んだ細かい構造（鉄筋コン など）がすでにあれば、そちらを残す。
- * - その部屋の ID が一覧に出てきたら、その区分で確定する（1 つの ID は 1 つの区分にしか出ない）。
- * - ID は違うが同じ部屋（別の不動産会社の掲載）が出てきただけなら、まだ構造が分からない部屋にだけ付ける。
- *   掲載によって構造が食い違うことがあるので、ID が一致した区分を優先する。
+ * 同じ部屋でも、掲載（不動産会社）によって構造が食い違うことがある。そのときの優先順位:
+ * 1. その部屋の ID が出てきた、具体的な区分（鉄筋系・鉄骨系・木造）。1 つの ID は 1 つの区分にしか出ない
+ * 2. 同じ部屋の別の掲載（別の ID）が出てきた、具体的な区分。先に調べたもの（件数の多い区分）を優先
+ * 3. 「ブロック・その他」。ほかに手がかりが無い部屋にだけ付ける
  */
 export function applyStructure(properties, label, hits) {
   let tagged = 0;
   for (const p of properties) {
     if ((p.source ?? 'suumo') !== 'suumo') continue;
-    if (hits.ids.has(p.id)) {
-      tagged++;
-      if (!p.structure || GROUP_LABELS.has(p.structure)) p.structure = label;
-    } else if (hits.keys.has(roomKey(p))) {
-      tagged++;
-      if (!p.structure) p.structure = label;
+    const byId = hits.ids.has(p.id);
+    if (!byId && !hits.keys.has(roomKey(p))) continue;
+    tagged++;
+    const empty = !p.structure;
+    if (label === VAGUE_LABEL) {
+      if (empty) p.structure = label;
+    } else if (empty || p.structure === VAGUE_LABEL || (byId && GROUP_LABELS.has(p.structure))) {
+      p.structure = label;
     }
   }
   return tagged;

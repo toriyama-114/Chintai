@@ -26,7 +26,7 @@ import { BlockedError, NotFoundError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
 import { fetchDroom } from './droom/fetch.mjs';
 import { parseDetail, parseList } from './suumo/parse.mjs';
-import { COMPUTED_FEATURES, STRUCT_SCANS, applyScan, applyStructure, carryOver, keptScans, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
+import { COMPUTED_FEATURES, STRUCT_SCANS, applyScan, applyStructure, carryOver, keptScans, readListPage, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_PATH = resolve(ROOT, 'fetch.config.json');
@@ -277,7 +277,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     let page = 1;
     let total = 0;
     for (; page <= pageLimit; page++) {
-      const result = parseList(await client.get(buildListPath(area, config, page)));
+      const result = await readListPage({ client, path: buildListPath(area, config, page), pageSize: PAGE_SIZE });
       total = result.total || total;
       for (const room of result.rooms) {
         if (byId.has(room.id)) continue;
@@ -289,7 +289,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
         byId.set(room.id, toProperty(room, area, config, details[room.id], firstSeen, kept(room), tracking));
       }
       log(`${area.name} ${page}ページ目: 建物 ${result.buildings} 件（累計 ${byId.size} 部屋 / SUUMO 上の該当 ${total.toLocaleString('ja-JP')} 件）`);
-      if (result.buildings < PAGE_SIZE) break;
+      if (!result.more) break;
     }
     scope.push({ name: area.name, pref: area.pref, pages: Math.min(page, pageLimit), total, truncated: page > pageLimit });
   }

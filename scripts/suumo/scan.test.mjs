@@ -170,5 +170,11 @@ describe('構造の調査', () => {
     expect(z[0].structure).toBe('鉄筋系');
     applyStructure(z, '木造', { ids: new Set(['s3']), keys: new Set() });
     expect(z[0].structure).toBe('木造');
+    // 「その他」は、具体的な構造が分かっている部屋には付けない。逆に、具体的な構造は「その他」を置き換える
+    applyStructure(z, 'ブロック・その他', { ids: new Set(['s3']), keys: new Set() });
+    expect(z[0].structure).toBe('木造');
+    z[0].structure = 'ブロック・その他';
+    applyStructure(z, '鉄骨系', { ids: new Set(), keys: sameRoom });
+    expect(z[0].structure).toBe('鉄骨系');
   });
 });
