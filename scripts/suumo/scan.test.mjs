@@ -161,5 +161,14 @@ describe('構造の調査', () => {
     ];
     expect(applyStructure(properties, '鉄筋系', { ids: new Set(['s1', 's2']), keys: new Set() })).toBe(2);
     expect(properties.map((p) => p.structure)).toEqual(['鉄筋系', '鉄骨鉄筋', null]);
+
+    // 別の掲載（同じ部屋・別の ID）で付いた構造より、その部屋の ID が出てきた区分を優先する
+    const z = [{ ...base, id: 's3', address: 'z', structure: null }];
+    const sameRoom = new Set([roomKey(z[0])]);
+    applyStructure(z, '鉄筋系', { ids: new Set(), keys: sameRoom });
+    applyStructure(z, '鉄骨系', { ids: new Set(), keys: sameRoom });
+    expect(z[0].structure).toBe('鉄筋系');
+    applyStructure(z, '木造', { ids: new Set(['s3']), keys: new Set() });
+    expect(z[0].structure).toBe('木造');
   });
 });

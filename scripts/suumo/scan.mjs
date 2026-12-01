@@ -18,14 +18,17 @@ export const roomKey = (r) => [r.address, r.floor, r.rent, r.layoutLabel, r.area
 
 /**
  * 建物の構造。SUUMO の一覧は構造（kz）でも絞り込めるので、設備と同じやり方で全物件に付ける。
- * 4 つを合わせると全物件になる。件数の少ないものから調べる。
+ * 4 つを合わせると全物件になる。
+ * 同じ部屋を別々の不動産会社が違う構造で載せていることがあるので、件数の多いものから調べる
+ * （食い違ったときに、多いほうの区分を優先するため。applyStructure を参照）。
  */
 export const STRUCT_SCANS = [
-  { id: 'other', kz: '4', label: 'ブロック・その他' },
-  { id: 'wood', kz: '3', label: '木造' },
-  { id: 'steel', kz: '2', label: '鉄骨系' },
   { id: 'rc', kz: '1', label: '鉄筋系' },
+  { id: 'steel', kz: '2', label: '鉄骨系' },
+  { id: 'wood', kz: '3', label: '木造' },
+  { id: 'other', kz: '4', label: 'ブロック・その他' },
 ];
+const GROUP_LABELS = new Set(STRUCT_SCANS.map((s) => s.label));
 
 /**
  * 設備 feature（または追加の絞り込み query）で絞り込んだ一覧を最後まで読み、出てきた部屋の ID とキーを集める。
@@ -80,15 +83,22 @@ export function applyScan(properties, feature, hits) {
 
 /**
  * 構造で絞り込んだ一覧に出てきた部屋に、構造（鉄筋系・鉄骨系 など）を付ける（SUUMO の物件だけ）。付けた件数を返す。
- * 詳細ページから読んだ細かい構造（鉄筋コン など）がすでにあれば、そちらを残す。
+ * - 詳細ページから読んだ細かい構造（鉄筋コン など）がすでにあれば、そちらを残す。
+ * - その部屋の ID が一覧に出てきたら、その区分で確定する（1 つの ID は 1 つの区分にしか出ない）。
+ * - ID は違うが同じ部屋（別の不動産会社の掲載）が出てきただけなら、まだ構造が分からない部屋にだけ付ける。
+ *   掲載によって構造が食い違うことがあるので、ID が一致した区分を優先する。
  */
 export function applyStructure(properties, label, hits) {
   let tagged = 0;
   for (const p of properties) {
     if ((p.source ?? 'suumo') !== 'suumo') continue;
-    if (!hits.ids.has(p.id) && !hits.keys.has(roomKey(p))) continue;
-    tagged++;
-    if (!p.structure) p.structure = label;
+    if (hits.ids.has(p.id)) {
+      tagged++;
+      if (!p.structure || GROUP_LABELS.has(p.structure)) p.structure = label;
+    } else if (hits.keys.has(roomKey(p))) {
+      tagged++;
+      if (!p.structure) p.structure = label;
+    }
   }
   return tagged;
 }

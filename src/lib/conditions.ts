@@ -99,13 +99,13 @@ export const STRUCT_OPTIONS: { id: StructGroup; label: string }[] = [
 /**
  * 物件の構造の表記を、絞り込みの 3 つの区分に分ける。どれでもなければ（ブロック造など）'other'、分からなければ null。
  * 表記はサイトによって違う（鉄筋コン・鉄骨鉄筋コンクリート造・RC・軽量鉄骨造 など）。
- * 「鉄骨鉄筋」は鉄筋系なので、鉄筋を先に見る。
+ * 「鉄骨鉄筋」は鉄筋系なので、鉄筋を先に見る。気泡コン（ALC）は、SUUMO の区分に合わせて鉄骨系にする。
  */
 export function structGroup(structure: string | null): StructGroup | 'other' | null {
   if (!structure) return null;
   if (structure.includes('木')) return 'wood';
   if (/鉄筋|RC/i.test(structure)) return 'rc';
-  if (structure.includes('鉄骨')) return 'steel';
+  if (/鉄骨|気泡|ALC/i.test(structure)) return 'steel';
   return 'other';
 }
 
