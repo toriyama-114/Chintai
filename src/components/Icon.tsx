@@ -42,6 +42,13 @@ const PATHS: Record<string, ReactNode> = {
   bookmark: <path d="M6.5 4h11v16.5L12 16.5l-5.5 4z" />,
   map: <path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5zm0 0v13m6-11v13" />,
   send: <path d="M20.5 3.5 10 14m10.5-10.5-6.5 17-4-7-7-4z" />,
+  spark: (
+    <>
+      <path d="M10.5 4c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7z" />
+      <path d="M18.5 3v4m-2-2h4" />
+    </>
+  ),
+  refresh: <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" />,
 };
 
 export function Icon({ name, size = 20, filled = false }: { name: string; size?: number; filled?: boolean }) {

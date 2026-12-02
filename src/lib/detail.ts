@@ -35,7 +35,7 @@ export function useDetail(p: Property): DetailState {
   useEffect(() => {
     if (p.source !== 'suumo' || cache.has(p.id)) return;
     let cancelled = false;
-    fetch(`${import.meta.env.BASE_URL}api/detail?id=${encodeURIComponent(p.id)}`)
+    fetch(`${import.meta.env.BASE_URL}api/detail?id=${encodeURIComponent(p.id)}`, { signal: AbortSignal.timeout(15000) })
       .then(async (res) => {
         if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) throw new Error('unavailable');
         const detail = (await res.json()) as Detail;

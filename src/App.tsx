@@ -57,7 +57,9 @@ const PAGE = 20;
 
 function readHState(): HState | null {
   const s = history.state as HState | null;
-  return s && Array.isArray(s.stack) ? s : null;
+  if (!s || !Array.isArray(s.stack)) return null;
+  // 旧版のお気に入り評価シートは、履歴から復元しない。
+  return { ...s, stack: s.stack.filter((entry: { t: string }) => entry.t !== 'review') };
 }
 
 function parseLocation() {
@@ -670,8 +672,10 @@ export default function App() {
             if (!p) return null;
             return (
               <PropertyDetail
-                key={key}
+                key={`${key}-${p.id}`}
                 p={p}
+                listings={data.properties}
+                onOpenRoom={(id) => open({ t: 'room', id })}
                 c={cond}
                 fav={favIds.includes(p.id)}
                 onFav={() => toggleFav(p.id)}

@@ -8,6 +8,7 @@ dist
 
 # 自分たち専用の物件データと取得設定（公開リポジトリには載せない）
 public/data/
+.room-reviews/
 fetch.config.json
 
 # リモート閲覧用の鍵と、鍵付きリンク（絶対にコミットしない）

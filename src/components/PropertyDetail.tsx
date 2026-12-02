@@ -15,9 +15,12 @@ import { useDetail } from '../lib/detail';
 import { Icon } from './Icon';
 import { AccessLine, PlanImage } from './PropertyCard';
 import { Sheet } from './Sheet';
+import { RoomReview } from './RoomReview';
 
 interface Props {
   p: Property;
+  listings: Property[];
+  onOpenRoom: (id: string) => void;
   c: Conditions;
   fav: boolean;
   onFav: () => void;
@@ -31,7 +34,7 @@ function listedLabel(p: Property): string | null {
   return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
 }
 
-export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClose }: Props) {
+export function PropertyDetail({ p, listings, onOpenRoom, c, fav, onFav, onShare, onPickCommute, onClose }: Props) {
   const hit = annotate(p, c);
   const cost = initialCost(p);
   const state = useDetail(p);
@@ -142,6 +145,8 @@ export function PropertyDetail({ p, c, fav, onFav, onShare, onPickCommute, onClo
             <Icon name="right" size={16} />
           </a>
         )}
+
+        <RoomReview p={p} listings={listings} state={state} onOpen={onOpenRoom} />
 
         <section className="box">
           <h4>ふたりの通勤時間</h4>
