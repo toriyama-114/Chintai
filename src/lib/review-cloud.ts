@@ -21,7 +21,19 @@ export interface SavedReview {
   facts?: string[];
   /** 周辺施設を地図データで調べられたときだけ入る（place は検索の中心にした町丁目） */
   map?: { place: string };
+  /** 貸主や仲介会社が強調しない懸念点。この確認を入れる前に保存した評価には無い（空の配列は「見つからなかった」）。 */
+  concerns?: ReviewConcern[];
   topics: SavedTopic[];
+}
+
+export interface ReviewConcern {
+  /** 「不利な条件」「記載なし」「見せ方」のどれか */
+  kind: string;
+  title: string;
+  /** 掲載情報のどの事実からそう考えたか */
+  basis: string;
+  /** 内見や問い合わせで何を見るか、どう聞くか */
+  ask: string;
 }
 
 export interface ReviewCloud {

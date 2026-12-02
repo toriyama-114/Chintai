@@ -16,6 +16,18 @@ const CATEGORIES = [
   { label: 'ドラッグストア・薬局', match: (t) => t.shop === 'chemist' || t.amenity === 'pharmacy' },
   { label: '病院・診療所', match: (t) => ['hospital', 'clinic', 'doctors'].includes(t.amenity) },
 ];
+// 募集の掲載文がふつう触れない、暮らしに響きうるもの。こちらは半径を狭くして、あるかどうかだけを調べる。
+// （線路や道路は長いので、距離は出さない。調べる中心も建物ではなく町丁目の中心。）
+const CLOSE = 300;
+const CONCERNS = [
+  { label: '鉄道の線路（地上）', named: true, match: (t) => /^(rail|light_rail|tram|monorail)$/.test(t.railway ?? '') && t.tunnel !== 'yes' },
+  { label: '幹線道路・高速道路', named: true, match: (t) => /^(motorway|trunk|primary)$/.test(t.highway ?? '') && t.tunnel !== 'yes' },
+  { label: '酒場・ナイトクラブ', match: (t) => /^(bar|pub|nightclub|stripclub)$/.test(t.amenity ?? '') },
+  { label: 'パチンコ店などの遊技場', match: (t) => t.leisure === 'adult_gaming_centre' || /^(gambling|casino)$/.test(t.amenity ?? '') },
+  { label: 'ラブホテル', match: (t) => t.amenity === 'love_hotel' },
+  { label: '墓地・葬儀場・火葬場', match: (t) => t.landuse === 'cemetery' || /^(grave_yard|funeral_hall|crematorium)$/.test(t.amenity ?? '') || t.shop === 'funeral_directors' },
+  { label: '工場・工業用地', match: (t) => t.landuse === 'industrial' || t.man_made === 'works' },
+];
 const DAY = 24 * 60 * 60 * 1000;
 
 export async function geocode(address, fetcher = fetch) {
@@ -58,13 +70,35 @@ export function summarize(elements, origin) {
   ];
 }
 
+/** Overpass の結果から、掲載文がふつう触れないもの（線路・幹線道路・歓楽街の店・墓地・工場など）を 1 行にまとめる。 */
+export function summarizeConcerns(elements, origin) {
+  const found = CONCERNS.flatMap((category) => {
+    const hits = elements.filter((element) => category.match(element.tags ?? {}));
+    if (!hits.length) return [];
+    // 線路と道路は細かい区間に分かれて登録されているので、件数ではなく名前で示す
+    if (category.named) {
+      const names = [...new Set(hits.map((hit) => hit.tags.name || hit.tags.ref).filter(Boolean))].slice(0, 3);
+      return [`${category.label}${names.length ? `（${names.join('・')}）` : ''}`];
+    }
+    return [`${category.label} ${hits.length}件`];
+  });
+  const head = `周辺の気になりうる施設（地図データ）：「${origin.title}」の中心から半径${CLOSE}m以内に`;
+  return found.length ? `${head}、${found.join('／')}。建物からの実際の距離は分からない`
+    : `${head}、線路・幹線道路・歓楽街の店・墓地・工場は見つからない`;
+}
+
 export function nearbyLookup(fetcher = fetch) {
   const cache = new Map();
   let preferred = 0;
 
   async function search(origin) {
     const around = `(around:${FAR},${origin.lat},${origin.lng})`;
-    const query = `[out:json][timeout:10];(nwr${around}[shop~"^(supermarket|convenience|chemist)$"];nwr${around}[amenity~"^(pharmacy|hospital|clinic|doctors)$"];);out center tags;`;
+    const close = `(around:${CLOSE},${origin.lat},${origin.lng})`;
+    const query = `[out:json][timeout:10];(nwr${around}[shop~"^(supermarket|convenience|chemist)$"];nwr${around}[amenity~"^(pharmacy|hospital|clinic|doctors)$"];`
+      + `way${close}[railway~"^(rail|light_rail|tram|monorail)$"];way${close}[highway~"^(motorway|trunk|primary)$"];`
+      + `nwr${close}[amenity~"^(bar|pub|nightclub|stripclub|gambling|casino|love_hotel|grave_yard|funeral_hall|crematorium)$"];`
+      + `nwr${close}[leisure=adult_gaming_centre];nwr${close}[shop=funeral_directors];nwr${close}[landuse~"^(cemetery|industrial)$"];nwr${close}[man_made=works];`
+      + ');out center tags;';
     for (let tried = 0; tried < SERVERS.length; tried++) {
       const index = (preferred + tried) % SERVERS.length;
       try {
@@ -91,7 +125,7 @@ export function nearbyLookup(fetcher = fetch) {
       const origin = await geocode(address, fetcher);
       const elements = origin && await search(origin);
       if (!elements) return null;
-      const value = { place: origin.title, lines: summarize(elements, origin) };
+      const value = { place: origin.title, lines: summarize(elements, origin), concerns: summarizeConcerns(elements, origin) };
       cache.set(address, { at: Date.now(), value });
       return value;
     } catch {

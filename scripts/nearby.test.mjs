@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { geocode, nearbyLookup, summarize } from './nearby.mjs';
+import { geocode, nearbyLookup, summarize, summarizeConcerns } from './nearby.mjs';
 
 const origin = { lat: 35.7, lng: 139.81, title: '東京都墨田区錦糸一丁目' };
 // 緯度 0.001 度が約 111m。北へ meters だけ離れた地点を作る。
@@ -29,6 +29,24 @@ it('種類ごとに500m・800m以内の件数と、近い3件を距離つきで�
     '周辺のスーパー：800m以内に見つからない', '周辺のコンビニ：800m以内に見つからない',
     '周辺のドラッグストア・薬局：800m以内に見つからない', '周辺の病院・診療所：800m以内に見つからない',
   ]);
+});
+
+it('掲載文がふつう触れないもの（線路・幹線道路・歓楽街の店・墓地など）を、あるかどうかで1行にまとめる', () => {
+  const way = (tags) => ({ type: 'way', center: { lat: origin.lat, lon: origin.lng }, tags });
+  const line = summarizeConcerns([
+    // 線路や道路は区間ごとに登録されているので、同じ名前は1つにまとめる。地下の区間は数えない。
+    way({ railway: 'rail', name: 'JR総武本線' }), way({ railway: 'rail', name: 'JR総武本線' }),
+    way({ railway: 'subway', name: '東京メトロ半蔵門線', tunnel: 'yes' }), way({ railway: 'rail', name: '地下の線路', tunnel: 'yes' }),
+    way({ highway: 'trunk', name: '京葉道路', ref: '14' }), way({ highway: 'motorway', ref: '首都高速7号' }), way({ highway: 'residential', name: '生活道路' }),
+    north(50, { amenity: 'bar', name: 'バー' }), north(80, { amenity: 'pub' }), north(90, { amenity: 'nightclub' }),
+    north(100, { leisure: 'adult_gaming_centre', name: 'パチンコ店' }), north(120, { amenity: 'love_hotel' }),
+    north(150, { shop: 'funeral_directors' }), way({ landuse: 'cemetery' }),
+    // 買い物・通院の施設は、こちらには入れない。
+    north(30, { shop: 'supermarket', name: 'まいばすけっと' }),
+  ], origin);
+  expect(line).toBe('周辺の気になりうる施設（地図データ）：「東京都墨田区錦糸一丁目」の中心から半径300m以内に、'
+    + '鉄道の線路（地上）（JR総武本線）／幹線道路・高速道路（京葉道路・首都高速7号）／酒場・ナイトクラブ 3件／パチンコ店などの遊技場 1件／ラブホテル 1件／墓地・葬儀場・火葬場 2件。建物からの実際の距離は分からない');
+  expect(summarizeConcerns([north(30, { shop: 'supermarket' })], origin)).toContain('半径300m以内に、線路・幹線道路・歓楽街の店・墓地・工場は見つからない');
 });
 
 it('住所検索は、市区町村が一致する結果だけを使う', async () => {

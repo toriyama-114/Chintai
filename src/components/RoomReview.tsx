@@ -137,6 +137,7 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   const [openIds, setOpenIds] = useState<Set<string> | null>(null);
   const [filter, setFilter] = useState<ReviewTone | null>(null);
   const heading = useId();
+  const concernsHeading = useId();
   const panel = useId();
   const busy = status?.busy ?? false;
   const saved = status?.saved;
@@ -250,6 +251,8 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
 
   const shown: Topic[] = saved?.topics ?? topics;
   const unscored = Boolean(saved) && saved!.topics.every((t) => t.score === undefined);
+  // 懸念点の確認を入れる前に保存した評価には、一覧そのものが無い（空の配列は「見つからなかった」）。
+  const concerns = saved && Array.isArray(saved.concerns) ? saved.concerns : null;
   const counts = REVIEW_TONES.map((t) => ({ ...t, count: shown.filter((x) => reviewTone(x.finding) === t.tone).length }));
   // 絞り込み中の区分が0件になったら（詳細の読み込みで結果が変わったときなど）、絞り込みを外す。
   const active = counts.find((c) => c.tone === filter && c.count > 0) ?? null;
@@ -284,8 +287,9 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
       {saved && <span className="review-badge"><Icon name="check" size={13} /> AI評価済み</span>}
     </header>
     <p className="review-lead">{!status && !error ? '保存した評価を確認中…'
-      : saved ? `${savedTime} にAIが評価しました。${unscored ? '点数のない以前の形式です。再評価すると、項目ごとに点数が付きます。' : ''}`
-      : `掲載情報から${topics.length}項目を自動でチェックしました。${status?.enabled ? 'AIに頼むと、項目ごとに5段階の点数とコメントが付きます。' : ''}`}</p>
+      : saved ? `${savedTime} にAIが評価しました。${unscored ? '点数のない以前の形式です。再評価すると、項目ごとに点数が付きます。'
+        : !concerns ? '再評価すると、貸主や仲介会社が強調しない点もチェックします。' : ''}`
+      : `掲載情報から${topics.length}項目を自動でチェックしました。${status?.enabled ? 'AIに頼むと、項目ごとに5段階の点数とコメントが付き、貸主や仲介会社が強調しない点もチェックします。' : ''}`}</p>
 
     <div className="review-summary" role="group" aria-label="結果の内訳（押すと絞り込み）">
       {counts.map((c) => <button type="button" key={c.tone} className={`review-count tone-${c.tone}`} disabled={!c.count}
@@ -318,6 +322,18 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
       {error ? <button type="button" className="link-btn" onClick={() => setRefresh((n) => n + 1)}>保存状況を再読み込み</button>
         : unsaved && <button type="button" className="link-btn" onClick={() => void store(unsaved)}>もう一度保存する</button>}
     </div>}
+
+    {concerns && <section className="review-concerns" aria-labelledby={concernsHeading}>
+      <h5 id={concernsHeading}><Icon name="search" size={16} /> 貸主・仲介会社が強調しない点{concerns.length > 0 && <span className="review-concerns-count">{concerns.length}件</span>}</h5>
+      {concerns.length > 0 ? <>
+        <p className="review-concerns-lead">掲載情報から、借りる側が自分で確かめたほうがよい点をAIが拾いました。問題があると決まったわけではありません。</p>
+        <ul>{concerns.map((item, i) => <li key={i}>
+          <p className="review-concern-title"><span className="review-concern-kind">{item.kind}</span>{item.title}</p>
+          <p className="review-concern-basis">{item.basis}</p>
+          <p className="review-concern-ask"><b>確かめ方</b>{item.ask}</p>
+        </li>)}</ul>
+      </> : <p className="review-concerns-lead">掲載情報からは、とくに見つかりませんでした。掲載されていないことまでは分からないので、内見では10項目の「確認したいこと」も確かめてください。</p>}
+    </section>}
 
     <div className="review-list-head">
       <button type="button" className="review-toggle" aria-expanded={panelOpen} aria-controls={panel} onClick={() => setListOpen(!panelOpen)}>

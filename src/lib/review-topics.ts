@@ -170,6 +170,8 @@ export function reviewFacts(p: Property, detail: Detail | null, market: Market, 
     detail?.equipment && `設備の詳細（掲載文）：${cut(detail.equipment)}`,
     `二人入居：${twoOk === true ? '可' : twoOk === false ? '不可' : '未確認'}${detail?.conditions ? `。入居条件＝${detail.conditions}` : ''}`,
     `契約：${detail?.contract ?? '未確認'}${detail?.moveIn ?? p.moveIn ? `。入居時期＝${detail?.moveIn ?? p.moveIn}` : ''}${detail?.parking ? `。駐車場＝${detail.parking}` : ''}`,
+    // 長く決まっていない部屋かどうかの手がかり。アプリが見つける前から載っていた日数は分からない。
+    p.daysAgo !== null && `掲載からの日数：アプリが最初に見つけてから${p.daysAgo}日（それより前から掲載されていた可能性がある）`,
     `周辺施設（掲載）：${places.length ? places.join('／') : '記載なし'}`,
     detail?.notes && `募集元の備考（掲載文）：${cut(detail.notes)}`,
     !detail && '掲載元の詳細ページ：取得できていない（設備・契約条件・備考は一覧に載っている分だけ）',

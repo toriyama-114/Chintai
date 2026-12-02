@@ -16,7 +16,10 @@ it('OpenAI には、渡されたキーで、決まった基準と10項目の形�
   expect(init.headers.Authorization).toBe('Bearer test-key');
   const body = JSON.parse(init.body);
   expect(body).toMatchObject({ model: 'gpt-6.2-sol', store: false, instructions, input: facts.join('\n') });
-  expect(body.text.format.schema.required).toEqual(topicIds);
+  // 10項目の採点に加えて、貸主や仲介会社が強調しない懸念点の一覧も必ず返させる
+  expect(body.text.format.schema.required).toEqual([...topicIds, 'concerns']);
+  expect(body.text.format.schema.properties.concerns.items.required).toEqual(['kind', 'title', 'basis', 'ask']);
+  expect(instructions).toContain('貸主や仲介会社が強調しない懸念点（concerns）');
   // キーは OpenAI への送信にだけ使う（本文には入れない）
   expect(init.body).not.toContain('test-key');
 });
@@ -43,6 +46,24 @@ it('周辺施設を調べてから採点し、保存する形にまとめる', a
   // 採点できなかった項目は「推定」にしない。地図データで調べられた周辺施設は、その結果を根拠として残す。
   expect(saved.topics.filter((t) => t.estimated).map((t) => t.id)).toEqual(['climate']);
   expect(saved.topics[4]).toMatchObject({ id: 'facilities', finding: '地図データ', evidence: around.lines });
+
+  // 懸念点の一覧が無い回答（古い形）は、一覧なしで保存する
+  expect('concerns' in saved).toBe(false);
+
+  // 線路や幹線道路など、掲載文がふつう触れないものもAIに渡す。懸念点は形をそろえ、最大5件まで保存する
+  const road = '周辺の気になりうる施設（地図データ）：「東京都墨田区錦糸一丁目」の中心から半径300m以内に、幹線道路・高速道路（京葉道路）。建物からの実際の距離は分からない';
+  const concern = (n, extra = {}) => ({ kind: '見せ方', title: ` 懸念${n} `, basis: '入力の事実', ask: '確かめ方', ...extra });
+  generate.mockResolvedValueOnce({ model: 'test-model', review: { ...review, concerns: [
+    concern(1, { kind: '不利な条件' }), concern(2, { kind: '知らない種類' }), concern(3, { ask: '' }), { title: 5 }, concern(4), concern(5), concern(6), concern(7),
+  ] } });
+  const flagged = await buildReview({ id: 's1', topics, facts, address: '東京都墨田区錦糸1' }, { generate, nearby: async () => ({ ...around, concerns: road }) });
+  expect(generate).toHaveBeenLastCalledWith([...facts, ...around.lines, road]);
+  expect(flagged.concerns.map((c) => c.title)).toEqual(['懸念1', '懸念2', '懸念4', '懸念5', '懸念6']);
+  expect(flagged.concerns.map((c) => c.kind)).toEqual(['不利な条件', '見せ方', '見せ方', '見せ方', '見せ方']);
+  // 周辺施設の根拠には、買い物・通院の施設だけを残す
+  expect(flagged.topics[4].evidence).toEqual(around.lines);
+  generate.mockResolvedValueOnce({ model: 'test-model', review: { ...review, concerns: [] } });
+  expect((await buildReview({ id: 's1', topics, facts }, { generate, nearby: async () => null })).concerns).toEqual([]);
 
   // 住所が無い・調べられないときも評価は続け、調べられなかったことをAIに伝える
   const plain = await buildReview({ id: 's1', topics, facts }, { generate, nearby: async () => around });

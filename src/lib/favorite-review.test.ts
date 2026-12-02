@@ -75,6 +75,9 @@ it('AIには感想文ではなく事実を渡し、分からないことは「�
   expect(line('類似募集との比較：')).toContain('中央値は管理費込み92,500円。この部屋は85,000円で、差は-8.1%');
   expect(line('二人入居：')).toBe('二人入居：未確認');
   expect(line('掲載元の詳細ページ：')).toContain('取得できていない');
+  // 長く決まっていない部屋かどうかの手がかりとして、掲載からの日数を渡す。分からないときは行を出さない。
+  expect(reviewFacts({ ...p, daysAgo: 75 }, null, reviewFavorite(p, peers), c, 2026).find((f) => f.startsWith('掲載からの日数：'))).toContain('最初に見つけてから75日');
+  expect(reviewFacts({ ...p, daysAgo: null }, null, reviewFavorite(p, peers), c, 2026).some((f) => f.startsWith('掲載からの日数：'))).toBe(false);
   // 通勤先は所要時間と上限だけを渡し、駅名は渡さない。設定していない人の行は出さない。
   expect(line('ふたりの通勤')).toMatch(/Aさんの通勤先まで(約\d+分|所要時間不明)（上限30分）$/);
   expect(facts.join('\n')).not.toContain('品川');
