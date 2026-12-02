@@ -156,7 +156,7 @@ ul {
   bottom: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   height: calc(var(--tab-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   background: var(--surface);
@@ -2176,6 +2176,56 @@ h4 {
 
 .gone-note .link-btn {
   margin-left: 8px;
+}
+
+/* ---- ドラフト ---- */
+
+.page-head .draft-rule {
+  font-size: 12px;
+}
+
+.draft-item {
+  display: grid;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.draft-item .card {
+  border: 0;
+  border-radius: 0;
+}
+
+.draft-why {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px dashed var(--line);
+  background: #faf7f1;
+}
+
+.draft-like {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--sub);
+  text-align: left;
+}
+
+.draft-like svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--price);
+}
+
+.draft-why .btn {
+  flex: none;
 }
 
 /* ---- 条件の履歴 ---- */

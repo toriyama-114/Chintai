@@ -34,8 +34,9 @@ import { board, initialBoard } from './lib/board';
 import { createCondSync } from './lib/cond-sync';
 import { useFavorites } from './lib/favorites';
 import { useSavedConds } from './lib/saved';
+import { DRAFT_DAYS, findDrafts, useDraftSkips } from './lib/drafts';
 
-type View = 'search' | 'fav' | 'map' | 'shared';
+type View = 'search' | 'fav' | 'draft' | 'map' | 'shared';
 
 type ShareTarget = { kind: 'search' } | { kind: 'room'; id: string } | { kind: 'list'; ids: string[] };
 
@@ -69,13 +70,13 @@ function parseLocation() {
   const ids = (q.get('ids') ?? '').split('.').filter((id) => byId.has(id));
   const room = q.get('room');
   const v = q.get('v');
-  const view: View = ids.length ? 'shared' : v === 'fav' || v === 'map' ? v : 'search';
+  const view: View = ids.length ? 'shared' : v === 'fav' || v === 'draft' || v === 'map' ? v : 'search';
   return { cond: fromParams(q), ids, view, room: room && byId.has(room) ? room : null };
 }
 
 function buildUrl(c: Conditions, o: { view: View; ids: string[]; room: string | null }): string {
   const q = toParams(c);
-  if (o.view === 'fav' || o.view === 'map') q.set('v', o.view);
+  if (o.view === 'fav' || o.view === 'draft' || o.view === 'map') q.set('v', o.view);
   if (o.view === 'shared' && o.ids.length) q.set('ids', o.ids.join('.'));
   if (o.room) q.set('room', o.room);
   const s = q.toString();
@@ -252,9 +253,25 @@ export default function App() {
   const currentId = useCallback((id: string) => data.byId.get(id)?.id ?? id, [data]);
   const favIds = useMemo(() => [...new Set(favs.ids.map(currentId))], [favs.ids, currentId]);
 
+  // ドラフト: お気に入りに似た条件の新着物件（lib/drafts.ts）
+  const draftSkips = useDraftSkips();
+  const favRooms = useMemo(() => favIds.flatMap((id) => data.byId.get(id) ?? []), [favIds, data]);
+  const drafts = useMemo(() => findDrafts(data.properties, favRooms, new Set(draftSkips.ids)), [data, favRooms, draftSkips.ids]);
+  // 見送った物件のうち、見送っていなければいまもドラフトに出るもの（「戻す」の対象）
+  const skippedDrafts = useMemo(() => {
+    if (!draftSkips.ids.length) return [];
+    const skipped = new Set(draftSkips.ids);
+    return findDrafts(data.properties, favRooms, new Set()).filter((m) => skipped.has(m.p.id)).map((m) => m.p.id);
+  }, [data, favRooms, draftSkips.ids]);
+  const draftById = useMemo(() => new Map(drafts.map((m) => [m.p.id, m])), [drafts]);
+
   const list = useMemo(
-    () => (view === 'search' ? hits : view === 'fav' ? listOf(favIds) : listOf(sharedIds.map(currentId))),
-    [view, hits, listOf, favIds, sharedIds, currentId],
+    () =>
+      view === 'search' ? hits
+      : view === 'fav' ? listOf(favIds)
+      : view === 'draft' ? drafts.map((m) => annotate(m.p, cond))
+      : listOf(sharedIds.map(currentId)),
+    [view, hits, listOf, favIds, drafts, cond, sharedIds, currentId],
   );
 
   const resetKey = `${view}|${toParams(cond).toString()}`;
@@ -341,6 +358,9 @@ export default function App() {
       const ids = favIds.filter((id) => data.byId.has(id));
       if (ids.length) open({ t: 'share', kind: 'list', ids });
       else setToast('お気に入りに追加した部屋をまとめて共有できます');
+    } else if (view === 'draft') {
+      if (drafts.length) open({ t: 'share', kind: 'list', ids: drafts.map((m) => m.p.id) });
+      else setToast('ドラフトに入った部屋をまとめて共有できます');
     } else open({ t: 'share', kind: 'list', ids: sharedIds });
   };
 
@@ -420,6 +440,13 @@ export default function App() {
                 {favIds.length > 0 && <span className="count-badge">{favIds.length}</span>}
               </span>
               お気に入り
+            </button>
+            <button type="button" className={view === 'draft' ? 'on' : ''} aria-current={view === 'draft'} onClick={() => goView('draft')}>
+              <span className="tab-icon">
+                <Icon name="bookmark" size={22} />
+                {drafts.length > 0 && <span className="count-badge">{drafts.length > 99 ? '99+' : drafts.length}</span>}
+              </span>
+              ドラフト
             </button>
             <button type="button" className={view === 'map' ? 'on' : ''} aria-current={view === 'map'} onClick={() => goView('map')}>
               <Icon name="map" size={22} />
@@ -512,6 +539,27 @@ export default function App() {
             </div>
           )}
 
+          {view === 'draft' && (
+            <div className="page-head">
+              <h1>ドラフト</h1>
+              <p>
+                お気に入りに似た条件の新着物件です（初めて見つけてから{DRAFT_DAYS}日以内）。毎日の取得で見つかった部屋が自動で入ります。
+                気に入ったら ♡ でお気に入りへ、合わなければ「見送る」で外せます。
+              </p>
+              <p className="draft-rule">
+                似ている条件: 建物の種類と間取りが同じ／同じ駅（徒歩はお気に入り＋5分まで）／管理費込みの月額±10%／面積±15%／築年数±10年
+              </p>
+              {skippedDrafts.length > 0 && (
+                <p className="gone-note">
+                  見送った部屋が{skippedDrafts.length}件あります。
+                  <button type="button" className="link-btn" onClick={() => draftSkips.restoreAll(skippedDrafts)}>
+                    ドラフトに戻す
+                  </button>
+                </p>
+              )}
+            </div>
+          )}
+
           {view === 'fav' && (
             <ReviewBatch
               rooms={list.map((h) => h.p)}
@@ -562,7 +610,7 @@ export default function App() {
                 <p className="count" aria-live="polite">
                   <b>{list.length.toLocaleString('ja-JP')}</b>件
                 </p>
-                {list.length > 1 && (
+                {list.length > 1 && view !== 'draft' && (
                   <label className="sort">
                     <span className="sr-only">並び替え</span>
                     <select className="sel small" value={cond.sort} onChange={(e) => change({ ...cond, sort: e.target.value as SortKey })}>
@@ -606,6 +654,21 @@ export default function App() {
                       すべての条件を解除
                     </button>
                   </div>
+                ) : view === 'draft' ? (
+                  <div className="empty">
+                    <h2>ドラフトはまだありません</h2>
+                    <p>
+                      {favRooms.length
+                        ? `お気に入りに似た新着物件が見つかると、ここに入ります（初めて見つけてから${DRAFT_DAYS}日以内の物件）。`
+                        : 'お気に入りに部屋を入れると、それに似た新着物件がここに入ります。'}
+                    </p>
+                    {!favRooms.length && (
+                      <button type="button" className="btn primary small" onClick={() => goView('search')}>
+                        <Icon name="search" size={18} />
+                        部屋をさがす
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className="empty">
                     <h2>お気に入りはまだありません</h2>
@@ -619,17 +682,37 @@ export default function App() {
               ) : (
                 <>
                   <div className="cards">
-                    {shown.map((h) => (
-                      <PropertyCard
-                        key={h.p.id}
-                        hit={h}
-                        c={cond}
-                        href={buildUrl(linkCond, { view: 'search', ids: [], room: h.p.id })}
-                        fav={favIds.includes(h.p.id)}
-                        onFav={() => toggleFav(h.p.id)}
-                        onOpen={() => open({ t: 'room', id: h.p.id })}
-                      />
-                    ))}
+                    {shown.map((h) => {
+                      const card = (
+                        <PropertyCard
+                          key={h.p.id}
+                          hit={h}
+                          c={cond}
+                          href={buildUrl(linkCond, { view: 'search', ids: [], room: h.p.id })}
+                          fav={favIds.includes(h.p.id)}
+                          onFav={() => toggleFav(h.p.id)}
+                          onOpen={() => open({ t: 'room', id: h.p.id })}
+                        />
+                      );
+                      const match = view === 'draft' ? draftById.get(h.p.id) : undefined;
+                      if (!match) return card;
+                      return (
+                        <div className="draft-item" key={h.p.id}>
+                          {card}
+                          <div className="draft-why">
+                            <button type="button" className="draft-like" onClick={() => open({ t: 'room', id: match.like.id })}>
+                              <Icon name="heart" size={14} filled />
+                              <span>
+                                「{match.like.name}」に似ています：{match.reasons.join('・')}
+                              </span>
+                            </button>
+                            <button type="button" className="btn ghost small" onClick={() => draftSkips.skip(h.p.id)}>
+                              見送る
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                   {list.length > limit && (
                     <button type="button" className="btn ghost more" onClick={() => setLimit(limit + PAGE)}>
