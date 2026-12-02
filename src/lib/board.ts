@@ -9,6 +9,7 @@
 //   /boards/<ボードID>/favs/<物件IDのハッシュ> = 暗号化した { id, at }
 //   /boards/<ボードID>/cond                    = 暗号化した { q, at }（q は URL のクエリ文字列）
 //   /boards/<ボードID>/hist/<履歴ID>           = 暗号化した { q, at }（その時刻に保存された検索条件）
+//   /boards/<ボードID>/saved/<ID>              = 暗号化した { name, q, at }（名前を付けて保存した検索条件。自分で消すまで残る）
 import { BOARD_DB_URL } from '../board-config';
 import { fromBase64Url } from '../data/remote';
 
@@ -21,6 +22,16 @@ export interface HistEntry {
   at: number;
 }
 
+/** 名前を付けて保存した検索条件 */
+export interface SavedCond {
+  id: string;
+  name: string;
+  /** 検索条件（URL のクエリ文字列） */
+  q: string;
+  /** 保存した時刻（ミリ秒） */
+  at: number;
+}
+
 export interface BoardState {
   /** お気に入りの物件 ID（新しく追加した順） */
   favs: string[];
@@ -30,6 +41,8 @@ export interface BoardState {
   condAt: number | null;
   /** 検索条件の履歴（新しい順） */
   hist: HistEntry[];
+  /** 名前を付けて保存した検索条件（新しく保存した順） */
+  saved: SavedCond[];
 }
 
 export interface BoardClient {
@@ -38,6 +51,8 @@ export interface BoardClient {
   saveCond(query: string, at?: number): Promise<void>;
   saveHist(id: string, query: string, at: number): Promise<void>;
   removeHist(id: string): Promise<void>;
+  putSaved(entry: SavedCond): Promise<void>;
+  removeSaved(id: string): Promise<void>;
 }
 
 const HIST_ID = /^[0-9a-z]{20}$/;
@@ -128,7 +143,12 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
     async load() {
       const res = await fetchFn(`${base}.json`);
       if (!res.ok) throw new Error(`board read failed: ${res.status}`);
-      const data = (await res.json()) as { favs?: Record<string, unknown>; cond?: unknown; hist?: Record<string, unknown> } | null;
+      const data = (await res.json()) as {
+        favs?: Record<string, unknown>;
+        cond?: unknown;
+        hist?: Record<string, unknown>;
+        saved?: Record<string, unknown>;
+      } | null;
       const entries = await Promise.all(Object.values(data?.favs ?? {}).map((v) => open<{ id: string; at: number }>(v)));
       const favs = entries
         .filter((e): e is { id: string; at: number } => e !== null && typeof e.id === 'string')
@@ -146,11 +166,24 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
       )
         .filter((e): e is HistEntry => e !== null)
         .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+      const saved = (
+        await Promise.all(
+          Object.entries(data?.saved ?? {}).map(async ([id, v]) => {
+            const e = await open<{ name: string; q: string; at: number }>(v);
+            return e && typeof e.name === 'string' && typeof e.q === 'string' && typeof e.at === 'number'
+              ? { id, name: e.name, q: unpack(e.q), at: e.at }
+              : null;
+          }),
+        )
+      )
+        .filter((e): e is SavedCond => e !== null)
+        .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
       return {
         favs: [...new Set(favs)],
         cond: hasCond ? unpack(cond.q) : null,
         condAt: hasCond && typeof cond.at === 'number' ? cond.at : null,
         hist,
+        saved,
       };
     },
 
@@ -171,6 +204,16 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
     async removeHist(id) {
       if (!HIST_ID.test(id)) throw new Error('bad history id');
       await put(`/hist/${id}`, null);
+    },
+
+    async putSaved({ id, name, q, at }) {
+      if (!HIST_ID.test(id)) throw new Error('bad saved id');
+      await put(`/saved/${id}`, await seal({ name, q: pack(q), at }));
+    },
+
+    async removeSaved(id) {
+      if (!HIST_ID.test(id)) throw new Error('bad saved id');
+      await put(`/saved/${id}`, null);
     },
   };
 }

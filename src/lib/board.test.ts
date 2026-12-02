@@ -8,7 +8,7 @@ describe('共有ボード', () => {
     const mine = await createBoard(URL_BASE, KEY_A, db.fetchFn);
     const partner = await createBoard(URL_BASE, KEY_A, db.fetchFn);
 
-    expect(await partner.load()).toEqual({ favs: [], cond: null, condAt: null, hist: [] });
+    expect(await partner.load()).toEqual({ favs: [], cond: null, condAt: null, hist: [], saved: [] });
 
     await mine.setFav('s000000000101', true);
     await new Promise((r) => setTimeout(r, 5));
@@ -36,7 +36,7 @@ describe('共有ボード', () => {
     const other = await createBoard(URL_BASE, KEY_B, db.fetchFn);
     await mine.setFav('s1', true);
     await mine.saveCond('rh=18');
-    expect(await other.load()).toEqual({ favs: [], cond: null, condAt: null, hist: [] });
+    expect(await other.load()).toEqual({ favs: [], cond: null, condAt: null, hist: [], saved: [] });
     expect(Object.keys(db.root.boards as object)).toHaveLength(1);
   });
 
@@ -63,7 +63,7 @@ describe('共有ボード', () => {
     boards[id].favs.broken = 'not-a-valid-value';
     boards[id].favs.number = 12345;
     boards[id].cond = 'also-broken';
-    expect(await board.load()).toEqual({ favs: ['s1'], cond: null, condAt: null, hist: [] });
+    expect(await board.load()).toEqual({ favs: ['s1'], cond: null, condAt: null, hist: [], saved: [] });
   });
 
   it('保存先がエラーを返したら例外にする', async () => {
@@ -112,5 +112,26 @@ describe('共有ボード', () => {
     // 履歴の中身も、保存先には読める形で残らない
     expect(JSON.stringify(db.root)).not.toContain('rh=20');
     expect(db.requests.filter((r) => r.includes('/hist/')).every((r) => /^PUT \/boards\/[0-9a-f]{32}\/hist\/[0-9a-z]{20}$/.test(r))).toBe(true);
+  });
+});
+
+describe('保存した条件', () => {
+  it('名前を付けて保存した条件は、同じ鍵の端末から読めて、消すまで残る', async () => {
+    const db = fakeDatabase();
+    const mine = await createBoard(URL_BASE, KEY_A, db.fetchFn);
+    const partner = await createBoard(URL_BASE, KEY_A, db.fetchFn);
+    const a = { id: histId(1000), name: '茅場町・2LDK', q: 'c1=茅場町&ly=2ldk', at: 1000 };
+    const b = { id: histId(2000), name: '江戸川区', q: 'ar=江戸川区', at: 2000 };
+    await mine.putSaved(a);
+    await partner.putSaved(b);
+
+    const loaded = await partner.load();
+    expect(loaded.saved.map((e) => e.name)).toEqual(['江戸川区', '茅場町・2LDK']);
+    expect(loaded.saved[1].q).toBe(new URLSearchParams(a.q).toString());
+    // 履歴とは別に保存される
+    expect(loaded.hist).toEqual([]);
+
+    await mine.removeSaved(b.id);
+    expect((await partner.load()).saved.map((e) => e.name)).toEqual(['茅場町・2LDK']);
   });
 });

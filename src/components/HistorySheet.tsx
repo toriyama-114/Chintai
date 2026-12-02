@@ -13,14 +13,14 @@ interface Props {
   onClose: () => void;
 }
 
-function timeLabel(at: number): string {
+export function timeLabel(at: number): string {
   if (!at) return '日時不明';
   const d = new Date(at);
   return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /** 条件を、チップと同じ言葉で並べる */
-function describe(query: string): string[] {
+export function describe(query: string): string[] {
   const c = fromParams(new URLSearchParams(query));
   const labels = chips(c).map((chip) => chip.label);
   if (c.sort !== 'rec') {

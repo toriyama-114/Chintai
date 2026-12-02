@@ -26,6 +26,10 @@ interface Props {
   onPickLocation: (tab: 'area' | 'line') => void;
   /** 条件の履歴を開く（共有ボードを使っているときだけ渡す） */
   onHistory?: () => void;
+  /** 保存した条件を開く */
+  onSaved?: () => void;
+  /** 保存した条件の数 */
+  savedCount?: number;
 }
 
 function toggled<T>(list: T[], v: T): T[] {
@@ -102,7 +106,7 @@ export function CommuteRow(props: {
   );
 }
 
-export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHistory }: Props) {
+export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHistory, onSaved, savedCount = 0 }: Props) {
   const set = (patch: Partial<Conditions>) => onChange(normalize({ ...c, ...patch }));
   const { caps, scope } = dataset();
   // このデータで絞り込めるこだわり条件と、これから絞り込めるようになる条件（準備中）を出す
@@ -131,6 +135,17 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
 
   return (
     <div className="filter">
+      {onSaved && (
+        <section className="fsec" id="sec-saved">
+          <button type="button" className="station-btn" onClick={onSaved}>
+            <Icon name="bookmark" size={18} />
+            <span>保存した条件{savedCount > 0 && `（${savedCount}）`}</span>
+            <small>いまの条件を保存</small>
+            <Icon name="right" size={16} />
+          </button>
+        </section>
+      )}
+
       <section className="fsec" id="sec-commute">
         <h3>ふたりの通勤先</h3>
         <p className="hint">職場や学校の最寄り駅を入れると、それぞれの通勤時間で絞り込めます。</p>

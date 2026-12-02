@@ -28,9 +28,11 @@ import {
   type Who,
 } from './lib/conditions';
 import { HistorySheet } from './components/HistorySheet';
+import { SavedSheet } from './components/SavedSheet';
 import { board, initialBoard } from './lib/board';
 import { createCondSync } from './lib/cond-sync';
 import { useFavorites } from './lib/favorites';
+import { useSavedConds } from './lib/saved';
 
 type View = 'search' | 'fav' | 'map' | 'shared';
 
@@ -42,6 +44,7 @@ type Overlay =
   | { t: 'commute'; who: Who }
   | { t: 'room'; id: string }
   | { t: 'history' }
+  | { t: 'saved' }
   | ({ t: 'share' } & ShareTarget);
 
 /** history.state に重ねて開いている画面を持たせ、戻るボタンで 1 枚ずつ閉じられるようにする */
@@ -158,6 +161,7 @@ export default function App() {
     });
   });
   const favs = useFavorites(setToast, sync?.refresh);
+  const saved = useSavedConds(setToast);
   const isDesktop = useMedia('(min-width: 960px)');
   const closing = useRef(false);
 
@@ -374,6 +378,8 @@ export default function App() {
       onPickCommute={(who) => open({ t: 'commute', who })}
       onPickLocation={(tab) => open({ t: 'loc', tab })}
       onHistory={sync ? () => open({ t: 'history' }) : undefined}
+      onSaved={() => open({ t: 'saved' })}
+      savedCount={saved.list.length}
     />
   );
 
@@ -686,6 +692,31 @@ export default function App() {
                 onRestore={(query) => {
                   change(fromParams(new URLSearchParams(query)));
                   setToast('条件を戻しました');
+                  close();
+                }}
+                onClose={close}
+              />
+            );
+          case 'saved':
+            return (
+              <SavedSheet
+                key={key}
+                list={saved.list}
+                shared={saved.shared}
+                reload={saved.reload}
+                current={condQuery}
+                canon={canonQuery}
+                onAdd={(name) => {
+                  const entry = saved.add(name, condQuery);
+                  setToast(`「${entry.name}」として保存しました`);
+                }}
+                onRemove={(entry) => {
+                  saved.remove(entry);
+                  setToast(`「${entry.name}」を削除しました`);
+                }}
+                onRestore={(entry) => {
+                  change(fromParams(new URLSearchParams(entry.q)));
+                  setToast(`「${entry.name}」の条件にしました`);
                   close();
                 }}
                 onClose={close}

@@ -19,6 +19,11 @@
             ".validate": "$entry.matches(/^[0-9a-z]{20}$/) && newData.isString() && newData.val().length < 4000"
           }
         },
+        "saved": {
+          "$entry": {
+            ".validate": "$entry.matches(/^[0-9a-z]{20}$/) && newData.isString() && newData.val().length < 4000"
+          }
+        },
         "$other": {
           ".validate": false
         }
