@@ -1219,8 +1219,82 @@ main {
   cursor: pointer;
 }
 
-.review-list.working .review-item-comment {
+/* 5段階の点数。色に加えて数字でも読めるようにする。 */
+.review-score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px 30px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.review-score b {
+  font-size: 15px;
+  line-height: 1;
+  color: var(--ink);
+}
+
+.review-score b small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+.review-meter {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.review-meter i {
+  width: 16px;
+  height: 6px;
+  border-radius: 3px;
+  background: #e9e3d9;
+}
+
+.review-score.high .review-meter .on {
+  background: var(--brand);
+}
+
+.review-score.mid .review-meter .on {
+  background: #a39a8c;
+}
+
+.review-score.low .review-meter .on {
+  background: var(--warn-ink);
+}
+
+.review-estimated {
+  padding: 0 6px;
+  border: 1px dashed #cfc8bd;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.review-list.working .review-item-comment,
+.review-list.working .review-score {
   opacity: 0.45;
+}
+
+.review-facts summary {
+  min-height: 32px;
+  color: var(--brand-ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.review-facts ul {
+  padding-left: 1.2em;
+  list-style: disc;
+  font-size: 12px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+.review-facts li + li {
+  margin-top: 4px;
 }
 
 .review-list.fresh .review-item-comment {

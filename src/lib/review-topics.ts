@@ -1,10 +1,11 @@
-import { FEATURE_LABEL, type Property } from '../data/properties';
-import { accessLabel, floorLabel } from './conditions';
+import { FEATURE_LABEL, TYPE_LABEL, type Property } from '../data/properties';
+import { accessLabel, annotate, floorLabel, WHO_LABEL, type Conditions } from './conditions';
 import type { Detail } from './detail';
 import { money, type reviewFavorite } from './favorite-review';
 
 type Market = ReturnType<typeof reviewFavorite>;
-type Finding = '掲載情報' | '試算' | '要確認' | '条件に注意';
+// 「地図データ」は、評価のときにサーバーが周辺施設を調べられた項目に付く（scripts/review-api.mjs）。
+type Finding = '掲載情報' | '試算' | '要確認' | '条件に注意' | '地図データ';
 
 // 画面での見分け方。「情報あり」は良し悪しの判定ではなく、掲載情報や試算から言えることがある、という意味。
 export type ReviewTone = 'warn' | 'check' | 'info';
@@ -13,7 +14,7 @@ export const REVIEW_TONES: { tone: ReviewTone; label: string; mark: string }[] =
   { tone: 'check', label: '要確認', mark: '?' },
   { tone: 'info', label: '情報あり', mark: 'i' },
 ];
-const TONE_BY_FINDING: Record<string, ReviewTone> = { 条件に注意: 'warn', 要確認: 'check', 掲載情報: 'info', 試算: 'info' };
+const TONE_BY_FINDING: Record<string, ReviewTone> = { 条件に注意: 'warn', 要確認: 'check', 掲載情報: 'info', 試算: 'info', 地図データ: 'info' };
 // 保存済みの評価は古い形式のこともあるので、知らない結果は「要確認」に寄せる。
 export const reviewTone = (finding: string): ReviewTone => TONE_BY_FINDING[finding] ?? 'check';
 
@@ -51,6 +52,12 @@ function marketTopic(p: Property, market: Market): ReviewTopic {
     check: '募集額の差が、期間限定の割引や契約条件によるものかを確認してください。比較で見えた傾向だけでは貸主の値付け理由は確定できません。' };
 }
 
+/** 募集元の備考にある「○○まで 350m」の形の記載を抜き出す。 */
+function listedPlaces(notes: string | null | undefined): string[] {
+  return (notes ?? '').split(/[／/。\n]/)
+    .map((part) => part.trim()).filter((part) => /^.{1,65}まで\s*[\d,]+\s*[mｍ]$/i.test(part)).slice(0, 5);
+}
+
 export function evaluateTopics(p: Property, detail: Detail | null, market: Market): ReviewTopic[] {
   const features = new Set([...p.features, ...(detail?.features ?? [])]);
   const labels = (...ids: string[]) => ids.filter((id) => features.has(id)).map((id) => FEATURE_LABEL.get(id) ?? id).join('・');
@@ -61,8 +68,7 @@ export function evaluateTopics(p: Property, detail: Detail | null, market: Marke
   const low = p.type !== 'house' && p.floor !== null && p.floor <= 1;
   const top = p.type !== 'house' && p.floors > 1 && p.floor === p.floors;
   const nearest = p.access[0];
-  const places = (detail?.notes ?? '').split(/[／/。\n]/)
-    .map((part) => part.trim()).filter((part) => /^.{1,65}まで\s*[\d,]+\s*[mｍ]$/i.test(part)).slice(0, 5);
+  const places = listedPlaces(detail?.notes);
   const twoOk = detail?.twoOk ?? p.twoOk;
   const consult = /二人入居相談/.test(detail?.conditions ?? '');
   const fixedTerm = /定期借家|定期建物賃貸借/.test(detail?.contract ?? '');
@@ -120,4 +126,53 @@ export function evaluateTopics(p: Property, detail: Detail | null, market: Marke
       check: '保証料・保険・仲介手数料・清掃費・更新料・短期解約違約金・割引は小計に含みません。見積書で各期間の支払総額を確認してください。' },
     marketTopic(p, market),
   ];
+}
+
+// ---- AIに渡す情報 ----
+
+const NOTE_LIMIT = 800;
+const cut = (text: string) => (text.length > NOTE_LIMIT ? `${text.slice(0, NOTE_LIMIT)}…` : text);
+
+/**
+ * AIの採点に使う、この部屋の事実の一覧（1行に1つ）。
+ * ルールで作った感想文ではなく、掲載情報とアプリの計算値をそのまま渡す。分からないものは「不明」「未確認」と書き、空欄と区別できるようにする。
+ * 通勤先の駅名は送らない（所要時間と上限だけ）。
+ */
+export function reviewFacts(p: Property, detail: Detail | null, market: Market, c: Conditions, year = new Date().getFullYear()): string[] {
+  const features = [...new Set([...p.features, ...(detail?.features ?? [])])].map((id) => FEATURE_LABEL.get(id) ?? id);
+  const structure = detail?.structure ?? p.structure;
+  const facing = detail?.direction ?? p.direction;
+  const twoOk = detail?.twoOk ?? p.twoOk;
+  const monthly = p.rent + p.fee;
+  const hit = annotate(p, c);
+  const commute = ([['A', hit.a, c.commuteA], ['B', hit.b, c.commuteB]] as const).flatMap(([who, minutes, set]) =>
+    !set || minutes === null ? [] : [`${WHO_LABEL[who]}の通勤先まで${Number.isFinite(minutes) ? `約${minutes}分` : '所要時間不明'}${set.max != null ? `（上限${set.max}分）` : ''}`]);
+  const capped = c.inclFee ? monthly : p.rent;
+  const extra = ([['保証会社', detail?.guarantee], ['その他初期費用', detail?.otherInitial], ['その他諸費用', detail?.otherCosts], ['保険', detail?.insurance]] as const)
+    .flatMap(([label, value]) => (value ? [`${label}＝${value}`] : []));
+  const places = listedPlaces(detail?.notes);
+  const lines: (string | false | null | undefined)[] = [
+    `建物：${TYPE_LABEL[p.type]}・構造は${structure ?? '不明'}・${p.age === 0 ? '新築' : `築${p.age}年`}（${year - p.age}年ごろ建築）・${p.floors}階建`,
+    `部屋：${p.type === 'house' ? '一戸建て' : floorLabel(p)}・向きは${facing ?? '不明'}・${p.layoutLabel}${detail?.layoutDetail ? `（${detail.layoutDetail}）` : ''}・専有面積${p.area}㎡`,
+    `所在地：${p.address || p.ward}`,
+    `交通：${p.access.length ? p.access.map((a) => `${a.line} ${a.station}駅 ${accessLabel(a)}`).join('／') : '未掲載'}`,
+    commute.length ? `ふたりの通勤（アプリの概算）：${commute.join('／')}` : 'ふたりの通勤：通勤先が未設定',
+    `費用：賃料${money(p.rent)}・管理費${money(p.fee)}（月額${money(monthly)}）・敷金${money(p.deposit)}・礼金${money(p.keyMoney)}`
+      + (p.rent > 0 ? `。敷金と礼金の合計は賃料の${Math.round(((p.deposit + p.keyMoney) / p.rent) * 10) / 10}か月分` : ''),
+    `ほかの費用：${extra.length ? extra.join('／') : detail ? '記載なし' : '未確認'}`,
+    `期間ごとの小計（賃料・管理費・礼金のみ）：半年${money(monthly * 6 + p.keyMoney)}・2年${money(monthly * 24 + p.keyMoney)}`,
+    c.rentMax !== null && `ふたりの家賃の上限：${c.rentMax}万円（${c.inclFee ? '管理費込み' : '賃料のみ'}で判定）。この部屋は${capped > c.rentMax * 10000 ? '上限を超える' : '上限内'}`,
+    market.kind === 'compared'
+      ? `類似募集との比較：近い条件の募集${market.count}件の中央値は管理費込み${money(market.monthlyMedian)}。この部屋は${money(monthly)}で、差は${market.delta > 0 ? '+' : ''}${Math.round((market.delta / market.monthlyMedian) * 1000) / 10}%。募集の範囲は${money(market.min)}〜${money(market.max)}`
+      : `類似募集との比較：近い条件の募集は${market.count}件で、比較の基準（5件以上）に満たない`,
+    ...(market.kind === 'compared' ? market.clues.map((clue) => `安さの手がかり：${clue}`) : []),
+    `設備・条件（掲載）：${features.length ? features.join('・') : '記載なし'}`,
+    detail?.equipment && `設備の詳細（掲載文）：${cut(detail.equipment)}`,
+    `二人入居：${twoOk === true ? '可' : twoOk === false ? '不可' : '未確認'}${detail?.conditions ? `。入居条件＝${detail.conditions}` : ''}`,
+    `契約：${detail?.contract ?? '未確認'}${detail?.moveIn ?? p.moveIn ? `。入居時期＝${detail?.moveIn ?? p.moveIn}` : ''}${detail?.parking ? `。駐車場＝${detail.parking}` : ''}`,
+    `周辺施設（掲載）：${places.length ? places.join('／') : '記載なし'}`,
+    detail?.notes && `募集元の備考（掲載文）：${cut(detail.notes)}`,
+    !detail && '掲載元の詳細ページ：取得できていない（設備・契約条件・備考は一覧に載っている分だけ）',
+  ];
+  return lines.filter((line): line is string => Boolean(line));
 }

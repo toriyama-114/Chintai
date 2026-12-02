@@ -1,17 +1,20 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { SOURCE_LABEL, type Property } from '../data/properties';
+import type { Conditions } from '../lib/conditions';
 import type { DetailState } from '../lib/detail';
 import { money, reviewFavorite } from '../lib/favorite-review';
-import { evaluateTopics, REVIEW_GROUPS, REVIEW_TONES, reviewTone, type ReviewTone, type ReviewTopic } from '../lib/review-topics';
+import { evaluateTopics, REVIEW_GROUPS, REVIEW_TONES, reviewFacts, reviewTone, type ReviewTone, type ReviewTopic } from '../lib/review-topics';
 import { Icon } from './Icon';
 
-type SavedTopic = ReviewTopic & { aiComment: string };
+// score が無いのは、採点を入れる前に保存した評価。null は、AIが「判断材料がない」とした項目。
+type SavedTopic = ReviewTopic & { aiComment: string; score?: number | null; estimated?: boolean };
 type Topic = ReviewTopic | SavedTopic;
 interface ReviewStatus {
   enabled: boolean;
   busy: boolean;
   error: string | null;
-  saved: { roomId: string; savedAt: string; topics: SavedTopic[] } | null;
+  /** map は、周辺施設を地図データで調べられたときだけ入る（place は検索の中心にした町丁目） */
+  saved: { roomId: string; savedAt: string; model?: string; facts?: string[]; map?: { place: string }; topics: SavedTopic[] } | null;
 }
 
 async function requestStatus(url: string, options?: RequestInit): Promise<ReviewStatus> {
@@ -27,6 +30,18 @@ async function requestStatus(url: string, options?: RequestInit): Promise<Review
   if (typeof data.enabled !== 'boolean' || typeof data.busy !== 'boolean' ||
       (data.saved !== null && !Array.isArray(data.saved?.topics))) throw new Error('保存した評価の形式を確認してください。');
   return data;
+}
+
+/** 5段階の点数。推定の点数と、採点できなかった項目は、数字の横に言葉で示す。 */
+function Score({ score, estimated }: { score: number | null; estimated: boolean }) {
+  const level = score === null ? 'none' : score >= 4 ? 'high' : score === 3 ? 'mid' : 'low';
+  return <p className={`review-score ${level}`}>
+    <span className="review-meter" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <i key={n} className={score !== null && n <= score ? 'on' : undefined} />)}</span>
+    {score === null ? <span>採点なし（判断材料がありません）</span> : <>
+      <b>{score}<small> / 5</small></b>
+      {estimated && <span className="review-estimated">推定</span>}
+    </>}
+  </p>;
 }
 
 const markOf = (tone: ReviewTone) => REVIEW_TONES.find((t) => t.tone === tone)!.mark;
@@ -49,6 +64,7 @@ function TopicItem({ topic, open, onToggle, p, market, onOpen }: {
       <Icon name="down" size={16} />
     </button>
     {/* 閉じているあいだは2行までの要約として見せ、文のどこを押しても開けるようにする。 */}
+    {saved && topic.score !== undefined && <Score score={topic.score} estimated={Boolean(topic.estimated)} />}
     <p className="review-item-comment" onClick={open ? undefined : onToggle}>{saved ? topic.aiComment : topic.comment}</p>
     <div id={body} className="review-item-body" hidden={!open}>
       <h6>{saved ? '評価時の根拠' : '根拠'}<span className="review-finding">{topic.finding}</span></h6>
@@ -68,7 +84,10 @@ function TopicItem({ topic, open, onToggle, p, market, onOpen }: {
         </>}
       </>}
       {topic.id === 'disaster' && <a className="link-btn" href="https://disaportal.gsi.go.jp/" target="_blank" rel="noreferrer">ハザードマップで調べる ↗</a>}
-      {topic.id === 'facilities' && <a className="link-btn" href="https://www.iryou.teikyouseido.mhlw.go.jp/" target="_blank" rel="noreferrer">医療情報ネットで診療日を調べる ↗</a>}
+      {topic.id === 'facilities' && <>
+        {p.address && <a className="link-btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`スーパー ${p.address}`)}`} target="_blank" rel="noreferrer">Googleマップで周辺のスーパーを見る ↗</a>}
+        <a className="link-btn" href="https://www.iryou.teikyouseido.mhlw.go.jp/" target="_blank" rel="noreferrer">医療情報ネットで診療日を調べる ↗</a>
+      </>}
       {topic.id === 'lease' && p.url && <a className="link-btn" href={p.url} target="_blank" rel="noreferrer">{SOURCE_LABEL[p.source]}の募集条件を見る ↗</a>}
     </div>
   </li>;
@@ -78,10 +97,12 @@ interface RoomProps {
   p: Property;
   listings: Property[];
   state: DetailState;
+  /** ふたりの条件（通勤時間と家賃の上限を、採点の材料として渡す） */
+  c: Conditions;
   onOpen: (id: string) => void;
 }
 
-export function RoomReview({ p, listings, state, onOpen }: RoomProps) {
+export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   const query = new URLSearchParams({ id: p.id });
   for (const alias of p.aliases ?? []) query.append('alias', alias);
   const url = `${import.meta.env.BASE_URL}api/favorite-review?${query}`;
@@ -100,7 +121,8 @@ export function RoomReview({ p, listings, state, onOpen }: RoomProps) {
   const busy = status?.busy ?? false;
   const saved = status?.saved;
   const market = useMemo(() => reviewFavorite(p, listings), [p, listings, p.direction]);
-  const topics = evaluateTopics(p, state.status === 'ready' ? state.detail : null, market);
+  const detail = state.status === 'ready' ? state.detail : null;
+  const topics = evaluateTopics(p, detail, market);
 
   // 読み込みと進行状況の確認はすべてGET。リロード後もサーバーで実行中の一括評価を引き継ぐ。
   useEffect(() => {
@@ -132,7 +154,8 @@ export function RoomReview({ p, listings, state, onOpen }: RoomProps) {
     try {
       setStatus(await requestStatus(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ previous: saved?.savedAt ?? null, topics }),
+        // address は、サーバーが周辺施設を地図データで調べるのに使う（無ければ調べない）。
+        body: JSON.stringify({ previous: saved?.savedAt ?? null, topics, facts: reviewFacts(p, detail, market, c), address: p.address || undefined }),
       }));
       setError('');
       setRefresh((n) => n + 1);
@@ -151,6 +174,7 @@ export function RoomReview({ p, listings, state, onOpen }: RoomProps) {
   const justSaved = saved && startedFrom.current !== undefined && saved.savedAt !== startedFrom.current;
 
   const shown: Topic[] = saved?.topics ?? topics;
+  const unscored = Boolean(saved) && saved!.topics.every((t) => t.score === undefined);
   const counts = REVIEW_TONES.map((t) => ({ ...t, count: shown.filter((x) => reviewTone(x.finding) === t.tone).length }));
   // 絞り込み中の区分が0件になったら（詳細の読み込みで結果が変わったときなど）、絞り込みを外す。
   const active = counts.find((c) => c.tone === filter && c.count > 0) ?? null;
@@ -171,8 +195,8 @@ export function RoomReview({ p, listings, state, onOpen }: RoomProps) {
       {saved && <span className="review-badge"><Icon name="check" size={13} /> AI評価済み</span>}
     </header>
     <p className="review-lead">{!status && !error ? '保存した評価を確認中…'
-      : saved ? `${savedTime} にAIが評価しました。`
-      : `掲載情報から${topics.length}項目を自動でチェックしました。${status?.enabled ? 'AIに頼むと、項目ごとの評価コメントが付きます。' : ''}`}</p>
+      : saved ? `${savedTime} にAIが評価しました。${unscored ? '点数のない以前の形式です。再評価すると、項目ごとに点数が付きます。' : ''}`
+      : `掲載情報から${topics.length}項目を自動でチェックしました。${status?.enabled ? 'AIに頼むと、項目ごとに5段階の点数とコメントが付きます。' : ''}`}</p>
 
     <div className="review-summary" role="group" aria-label="結果の内訳（押すと絞り込み）">
       {counts.map((c) => <button type="button" key={c.tone} className={`review-count tone-${c.tone}`} disabled={!c.count}
@@ -187,7 +211,7 @@ export function RoomReview({ p, listings, state, onOpen }: RoomProps) {
       <button type="button" className="btn primary" onClick={start} disabled={state.status === 'loading'}>
         <Icon name="spark" size={18} /> 10項目をAIで評価する
       </button>
-      <small>{state.status === 'loading' ? '募集元の詳細情報を読み込み中…' : '掲載情報をOpenAIに1回送ります。数十秒かかることがあります。'}</small>
+      <small>{state.status === 'loading' ? '募集元の詳細情報を読み込み中…' : '掲載情報と通勤時間・家賃の上限をOpenAIに1回送ります。周辺施設は、住所から地図データで調べます。数十秒かかることがあります。'}</small>
     </div>}
     <div role="status" className={working ? 'review-status working' : 'review-status'}>
       {working ? <>
@@ -228,7 +252,12 @@ export function RoomReview({ p, listings, state, onOpen }: RoomProps) {
     </div>
 
     {saved && <footer className="review-foot">
-      <small>AIが掲載情報から作成したコメントです。契約の前に、募集元の最新の条件を確認してください。</small>
+      <small>点数とコメントは、AIが掲載情報から付けたものです。「推定」は、構造や築年などの一般的な傾向から補った点数です。契約の前に、募集元の最新の条件を確認してください。</small>
+      {saved.map && <small>周辺施設は「{saved.map.place}」の中心から検索しました。地図データ © OpenStreetMap contributors／住所検索は国土地理院。</small>}
+      {saved.facts && <details className="review-facts">
+        <summary>AIに渡した情報を見る{saved.model && `（${saved.model}）`}</summary>
+        <ul>{saved.facts.map((line, i) => <li key={i}>{line}</li>)}</ul>
+      </details>}
       {canRun && <div className="review-again">
         <button type="button" className="btn ghost small" onClick={start} disabled={working || state.status === 'loading'}>
           <Icon name="refresh" size={16} /> {working ? '評価中…' : '再評価する'}

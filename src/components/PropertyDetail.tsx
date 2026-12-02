@@ -146,7 +146,7 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, onFav, onShare
           </a>
         )}
 
-        <RoomReview p={p} listings={listings} state={state} onOpen={onOpenRoom} />
+        <RoomReview p={p} listings={listings} state={state} c={c} onOpen={onOpenRoom} />
 
         <section className="box">
           <h4>ふたりの通勤時間</h4>

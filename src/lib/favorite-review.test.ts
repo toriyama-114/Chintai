@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { dataset } from '../data/dataset';
 import type { Property } from '../data/properties';
 import { reviewFavorite } from './favorite-review';
-import { evaluateTopics, REVIEW_GROUPS, reviewTone } from './review-topics';
+import { DEFAULTS } from './conditions';
+import { evaluateTopics, REVIEW_GROUPS, reviewFacts, reviewTone } from './review-topics';
 
 const room: Property = {
   ...dataset().properties[0], id: 'favorite', rent: 82000, fee: 3000, area: 40, age: 12,
@@ -60,6 +61,26 @@ it('10項目はどれか一つの見出しの下に並び、結果は3つの印�
   expect(reviewTone(topics.find((t) => t.id === 'disaster')!.finding)).toBe('check');
   expect(reviewTone(topics.find((t) => t.id === 'market')!.finding)).toBe('info');
   expect(reviewTone('古い形式の結果')).toBe('check');
+});
+
+it('AIには感想文ではなく事実を渡し、分からないことは「不明」「未確認」と書く', () => {
+  const p = { ...room, floors: 5, structure: null, twoOk: null, deposit: 82000, keyMoney: 123000 };
+  const c = { ...DEFAULTS, rentMax: 8, inclFee: true, commuteA: { station: '品川', max: 30 } };
+  const facts = reviewFacts(p, null, reviewFavorite(p, peers), c, 2026);
+  const line = (head: string) => facts.find((f) => f.startsWith(head)) ?? '';
+  expect(line('建物：')).toContain('構造は不明・築12年（2014年ごろ建築）・5階建');
+  expect(line('部屋：')).toContain('1階・向きは不明・1LDK・専有面積40㎡');
+  expect(line('費用：')).toContain('敷金と礼金の合計は賃料の2.5か月分');
+  expect(line('ふたりの家賃の上限：')).toContain('8万円（管理費込みで判定）。この部屋は上限を超える');
+  expect(line('類似募集との比較：')).toContain('中央値は管理費込み92,500円。この部屋は85,000円で、差は-8.1%');
+  expect(line('二人入居：')).toBe('二人入居：未確認');
+  expect(line('掲載元の詳細ページ：')).toContain('取得できていない');
+  // 通勤先は所要時間と上限だけを渡し、駅名は渡さない。設定していない人の行は出さない。
+  expect(line('ふたりの通勤')).toMatch(/Aさんの通勤先まで(約\d+分|所要時間不明)（上限30分）$/);
+  expect(facts.join('\n')).not.toContain('品川');
+  expect(reviewFacts(p, null, reviewFavorite(p, []), DEFAULTS, 2026)).toEqual(expect.arrayContaining([
+    'ふたりの通勤：通勤先が未設定', '類似募集との比較：近い条件の募集は0件で、比較の基準（5件以上）に満たない',
+  ]));
 });
 
 it('二人入居不可の判定は契約欄に限定し、敷金は期間別小計に含めない', () => {
