@@ -29,6 +29,12 @@ interface Props {
   onClose: () => void;
 }
 
+/** 物件の所在地から通勤先の駅までの電車経路を、Googleマップで開く URL。 */
+export function transitRouteUrl(address: string, station: string): string {
+  const q = new URLSearchParams({ api: '1', origin: address, destination: `${station}駅`, travelmode: 'transit' });
+  return `https://www.google.com/maps/dir/?${q}`;
+}
+
 function listedLabel(p: Property): string | null {
   if (p.daysAgo === null) return null;
   return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
@@ -75,6 +81,10 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, onFav, onShare
           <p className="hint">最寄り駅がこのアプリの路線データに無いため、計算できません。</p>
         )}
         {over && <p className="warn">設定した上限（{max}分）を超えています</p>}
+        <a className="map-route" href={transitRouteUrl(p.address, station)} target="_blank" rel="noopener noreferrer">
+          Googleマップで経路を見る
+          <Icon name="right" size={14} />
+        </a>
       </div>
     );
   };
@@ -152,7 +162,7 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, onFav, onShare
           <h4>ふたりの通勤時間</h4>
           {commuteRow('A', c.commuteA?.station, hit.a, c.commuteA?.max)}
           {commuteRow('B', c.commuteB?.station, hit.b, c.commuteB?.max)}
-          <p className="hint">駅徒歩＋乗車・乗り換え時間の概算です。</p>
+          <p className="hint">駅徒歩＋乗車・乗り換え時間の概算です。正確な時間はGoogleマップで、到着時刻を指定して確かめてください。</p>
         </section>
 
         <section>
