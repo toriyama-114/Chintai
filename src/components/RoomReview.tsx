@@ -4,47 +4,14 @@ import type { Conditions } from '../lib/conditions';
 import type { DetailState } from '../lib/detail';
 import { money, reviewFavorite } from '../lib/favorite-review';
 import { reviewCloud, type SavedReview, type SavedTopic } from '../lib/review-cloud';
-import { evaluateTopics, REVIEW_GROUPS, REVIEW_TONES, reviewFacts, reviewTone, type ReviewTone, type ReviewTopic } from '../lib/review-topics';
-import { nearbyLookup } from '../../scripts/nearby.mjs';
-import { buildReview, describeProblem, generateReview } from '../../scripts/review-core.mjs';
+import {
+  cloudSaved, heldApiKey, holdApiKey, mergeStatus, newer, onHeldKeyChange, onReviewSaved, requestStatus,
+  reviewDirectly, reviewInput, reviewUrl, type ReviewStatus,
+} from '../lib/review-client';
+import { evaluateTopics, REVIEW_GROUPS, REVIEW_TONES, reviewTone, type ReviewTone, type ReviewTopic } from '../lib/review-topics';
 import { Icon } from './Icon';
 
 type Topic = ReviewTopic | SavedTopic;
-interface ReviewStatus {
-  enabled: boolean;
-  busy: boolean;
-  error: string | null;
-  saved: SavedReview | null;
-  /** このPCのローカル版に保存されている評価の時刻。クラウドのほうが新しいときは saved と食い違う。 */
-  localSavedAt?: string | null;
-  /**
-   * true なら、採点はこのブラウザからOpenAIを直接呼んで行う（公開サイトなど、ローカル版のAPIキーが無いとき）。
-   * APIキーは画面で入力してもらい、結果は暗号化してクラウドに保存する。
-   */
-  direct?: boolean;
-}
-
-const newer = (a: SavedReview | null, b: SavedReview | null) => (!a ? b : !b ? a : a.savedAt >= b.savedAt ? a : b);
-
-// 公開サイトで入力されたOpenAIのAPIキー。このページを開いているあいだだけ変数に持ち、どこにも保存しない
-// （localStorage・クッキー・クラウドのどれにも書かない。再読み込みやタブを閉じると消える）。
-let heldKey = '';
-const lookupNearby = nearbyLookup();
-
-async function requestStatus(url: string, options?: RequestInit): Promise<ReviewStatus> {
-  const response = await fetch(url, { cache: 'no-store', ...options });
-  if (!response.headers.get('content-type')?.includes('application/json') || response.status === 403) {
-    if (!options?.method && (response.ok || [403, 404].includes(response.status))) {
-      return { enabled: false, busy: false, error: null, saved: null };
-    }
-    throw new Error('評価の保存先に接続できませんでした。');
-  }
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '保存した評価を読み込めませんでした。');
-  if (typeof data.enabled !== 'boolean' || typeof data.busy !== 'boolean' ||
-      (data.saved !== null && !Array.isArray(data.saved?.topics))) throw new Error('保存した評価の形式を確認してください。');
-  return data;
-}
 
 /** 5段階の点数。推定の点数と、採点できなかった項目は、数字の横に言葉で示す。 */
 function Score({ score, estimated }: { score: number | null; estimated: boolean }) {
@@ -117,16 +84,14 @@ interface RoomProps {
 }
 
 export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
-  const query = new URLSearchParams({ id: p.id });
-  for (const alias of p.aliases ?? []) query.append('alias', alias);
-  const url = `${import.meta.env.BASE_URL}api/favorite-review?${query}`;
+  const url = reviewUrl(p);
   const [status, setStatus] = useState<ReviewStatus | null>(null);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   // このブラウザから採点するとき（direct）に使うもの: 入力中のAPIキー、キーを覚えているか、採点や保存の失敗、保存できていない評価。
   const [keyText, setKeyText] = useState('');
-  const [hasKey, setHasKey] = useState(() => heldKey !== '');
+  const [hasKey, setHasKey] = useState(() => heldApiKey() !== '');
   const [runError, setRunError] = useState('');
   const [unsaved, setUnsaved] = useState<SavedReview | null>(null);
   const keyId = useId();
@@ -156,17 +121,12 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
     async function read() {
       try {
         const next = await requestStatus(url, { signal: controller.signal });
-        if (!cloud) {
-          const client = await reviewCloud();
-          // クラウドを読めないとき（保存先のルールが古い・圏外など）は、この端末で分かる範囲だけを出す。
-          cloud = client
-            ? await client.loadSaved([p.id, ...(p.aliases ?? [])]).then((found) => ({ ok: true, saved: found }), () => ({ ok: false, saved: null }))
-            : { ok: false, saved: null };
-        }
+        // クラウドを読めないとき（保存先のルールが古い・圏外など）は、この端末で分かる範囲だけを出す。
+        cloud ??= await cloudSaved(p);
         if (stopped()) return;
-        const best = newer(next.saved, cloud.saved);
-        if (next.busy && startedFrom.current === undefined) startedFrom.current = best?.savedAt ?? null;
-        setStatus({ ...next, saved: best, localSavedAt: next.saved?.savedAt ?? null, enabled: next.enabled || cloud.ok, direct: !next.enabled && cloud.ok });
+        const merged = mergeStatus(next, cloud);
+        if (next.busy && startedFrom.current === undefined) startedFrom.current = merged.saved?.savedAt ?? null;
+        setStatus(merged);
         setError('');
         if (next.busy) timer = setTimeout(read, 1000);
       } catch (err) {
@@ -176,6 +136,14 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [url, refresh]);
+
+  // 部屋の詳細を開いたまま、一括評価でこの部屋の評価が保存されたら読み直す。キーの入力・消去も、一括評価の画面と揃える。
+  useEffect(() => {
+    const ids = new Set([p.id, ...(p.aliases ?? [])]);
+    const offSaved = onReviewSaved((id) => { if (ids.has(id)) setRefresh((n) => n + 1); });
+    const offKey = onHeldKeyChange(() => setHasKey(heldApiKey() !== ''));
+    return () => { offSaved(); offKey(); };
+  }, [p]);
 
   /** 評価をクラウドに保存する。保存できなかった評価は覚えておき、あとで保存し直せるようにする。 */
   async function store(review: SavedReview) {
@@ -193,7 +161,7 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
 
   async function start() {
     if (sending.current || busy || !status?.enabled) return;
-    const apiKey = status.direct ? keyText.trim() || heldKey : '';
+    const apiKey = status.direct ? keyText.trim() || heldApiKey() : '';
     if (status.direct && !apiKey) return;
     sending.current = true;
     startedFrom.current = saved?.savedAt ?? null;
@@ -201,19 +169,11 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
     setListOpen(true);
     setFilter(null);
     setRunError('');
-    // address は、周辺施設を地図データで調べるのに使う（無ければ調べない）。
-    const input = { topics, facts: reviewFacts(p, detail, market, c), address: p.address || undefined };
+    const input = reviewInput(p, detail, market, c);
     try {
       if (status.direct) {
-        // このブラウザからOpenAIを呼ぶ。キーの送り先はOpenAIだけ。
-        const built = await buildReview({ id: p.id, ...input }, { generate: (facts) => generateReview(facts, { apiKey }), nearby: lookupNearby })
-          .catch((err: unknown) => {
-            // キーが違うときは、覚えているキーを捨てて入力し直してもらう
-            if ((err as { status?: number })?.status === 401) forgetKey();
-            throw new Error(describeProblem(err));
-          });
-        heldKey = apiKey;
-        setHasKey(true);
+        // このブラウザからOpenAIを呼ぶ（キーの送り先はOpenAIだけ）。キーが違うときは覚えているキーが消えるので、入力し直してもらう。
+        const built = await reviewDirectly(p, input, apiKey);
         setKeyText('');
         setStatus((now) => now && { ...now, saved: built });
         await store(built);
@@ -237,8 +197,7 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   }
 
   function forgetKey() {
-    heldKey = '';
-    setHasKey(false);
+    holdApiKey('');
     setKeyText('');
   }
 

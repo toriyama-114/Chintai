@@ -1041,6 +1041,133 @@ main {
   cursor: default;
 }
 
+/* お気に入りの一括AI評価 */
+.batch-review {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 4px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.batch-review h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+}
+
+.batch-review .review-note {
+  margin-top: 0;
+}
+
+.batch-start,
+.batch-progress {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.batch-start > small,
+.batch-progress small {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.batch-again {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.batch-progress p {
+  display: grid;
+  gap: 2px;
+}
+
+.batch-progress .btn {
+  justify-self: start;
+}
+
+.batch-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: #c6e0da;
+  overflow: hidden;
+}
+
+.batch-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+  transition: width 0.3s;
+}
+
+.batch-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+
+.batch-result ul {
+  display: grid;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.batch-item {
+  border-bottom: 1px solid var(--line);
+}
+
+.batch-item button {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 2px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.batch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.batch-item.running .batch-state,
+.batch-item.done .batch-state {
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+
+.batch-item.failed .batch-state {
+  color: #b3391f;
+  font-weight: 700;
+}
+
+.batch-error {
+  padding: 0 2px 8px;
+  font-size: 12px;
+  color: #704512;
+}
+
 .review-cta {
   display: grid;
   gap: 6px;

@@ -29,6 +29,7 @@ import {
 } from './lib/conditions';
 import { HistorySheet } from './components/HistorySheet';
 import { SavedSheet } from './components/SavedSheet';
+import { ReviewBatch } from './components/ReviewBatch';
 import { board, initialBoard } from './lib/board';
 import { createCondSync } from './lib/cond-sync';
 import { useFavorites } from './lib/favorites';
@@ -509,6 +510,15 @@ export default function App() {
                 </p>
               )}
             </div>
+          )}
+
+          {view === 'fav' && (
+            <ReviewBatch
+              rooms={list.map((h) => h.p)}
+              listings={data.properties}
+              c={cond}
+              onOpen={(id) => open({ t: 'room', id })}
+            />
           )}
 
           {view === 'shared' && (

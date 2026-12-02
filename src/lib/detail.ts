@@ -26,6 +26,23 @@ export type DetailState = { status: 'none' | 'loading' | 'error' } | { status: '
 
 const cache = new Map<string, Detail>();
 
+/** 掲載元の詳細を取りに行く（取得済みなら覚えている結果）。取れなければ失敗する。SUUMO 以外の物件は null。 */
+export async function loadDetail(p: Property): Promise<Detail | null> {
+  if (p.source !== 'suumo') return null;
+  const hit = cache.get(p.id);
+  if (hit) return hit;
+  const res = await fetch(`${import.meta.env.BASE_URL}api/detail?id=${encodeURIComponent(p.id)}`, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) throw new Error('unavailable');
+  const detail = (await res.json()) as Detail;
+  cache.set(p.id, detail);
+  // 一覧にも反映されるよう、読み込み済みの物件にも書き戻す
+  p.twoOk = detail.twoOk ?? p.twoOk;
+  p.structure = detail.structure ?? p.structure;
+  p.direction = detail.direction ?? p.direction;
+  p.features = [...new Set([...p.features, ...detail.features])];
+  return detail;
+}
+
 export function useDetail(p: Property): DetailState {
   const [state, setState] = useState<DetailState>(() => {
     const hit = cache.get(p.id);
@@ -35,17 +52,9 @@ export function useDetail(p: Property): DetailState {
   useEffect(() => {
     if (p.source !== 'suumo' || cache.has(p.id)) return;
     let cancelled = false;
-    fetch(`${import.meta.env.BASE_URL}api/detail?id=${encodeURIComponent(p.id)}`, { signal: AbortSignal.timeout(15000) })
-      .then(async (res) => {
-        if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) throw new Error('unavailable');
-        const detail = (await res.json()) as Detail;
-        cache.set(p.id, detail);
-        // 一覧にも反映されるよう、読み込み済みの物件にも書き戻す
-        p.twoOk = detail.twoOk ?? p.twoOk;
-        p.structure = detail.structure ?? p.structure;
-        p.direction = detail.direction ?? p.direction;
-        p.features = [...new Set([...p.features, ...detail.features])];
-        if (!cancelled) setState({ status: 'ready', detail });
+    loadDetail(p)
+      .then((detail) => {
+        if (!cancelled && detail) setState({ status: 'ready', detail });
       })
       .catch(() => {
         if (!cancelled) setState({ status: 'error' });
