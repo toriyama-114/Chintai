@@ -105,14 +105,22 @@ function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+// 大きな値（AI評価は数十KB）でも引数の数の上限に当たらないよう、少しずつ文字にする
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x2000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x2000));
+  return btoa(binary);
+}
 const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchFn = fetch): Promise<BoardClient> {
+/**
+ * 鍵から決まるもの一式: ボードID・暗号化（seal）・復号（open）・鍵と混ぜたハッシュ（digest）。
+ * 共有ボードと、AI評価の保存先（review-cloud.ts）の両方で使う。
+ */
+export async function boardVault(keyB64: string) {
   const raw = fromBase64Url(keyB64);
   const aes = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
   const digest = async (label: string) => hex(await crypto.subtle.digest('SHA-256', concat(text.encode(label), raw)));
-  const base = `${dbUrl.replace(/\/+$/, '')}/boards/${(await digest('board:')).slice(0, 32)}`;
 
   async function seal(value: unknown): Promise<string> {
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -131,6 +139,13 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
       return null;
     }
   }
+
+  return { id: (await digest('board:')).slice(0, 32), digest, seal, open };
+}
+
+export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchFn = fetch): Promise<BoardClient> {
+  const { id, digest, seal, open } = await boardVault(keyB64);
+  const base = `${dbUrl.replace(/\/+$/, '')}/boards/${id}`;
 
   // 値の削除は「null を書き込む」で行う（Realtime Database では null の書き込みが削除になる）
   async function put(path: string, value: string | null) {

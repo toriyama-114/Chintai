@@ -3,19 +3,33 @@ import { SOURCE_LABEL, type Property } from '../data/properties';
 import type { Conditions } from '../lib/conditions';
 import type { DetailState } from '../lib/detail';
 import { money, reviewFavorite } from '../lib/favorite-review';
+import { reviewCloud, type SavedReview, type SavedTopic } from '../lib/review-cloud';
 import { evaluateTopics, REVIEW_GROUPS, REVIEW_TONES, reviewFacts, reviewTone, type ReviewTone, type ReviewTopic } from '../lib/review-topics';
+import { nearbyLookup } from '../../scripts/nearby.mjs';
+import { buildReview, describeProblem, generateReview } from '../../scripts/review-core.mjs';
 import { Icon } from './Icon';
 
-// score が無いのは、採点を入れる前に保存した評価。null は、AIが「判断材料がない」とした項目。
-type SavedTopic = ReviewTopic & { aiComment: string; score?: number | null; estimated?: boolean };
 type Topic = ReviewTopic | SavedTopic;
 interface ReviewStatus {
   enabled: boolean;
   busy: boolean;
   error: string | null;
-  /** map は、周辺施設を地図データで調べられたときだけ入る（place は検索の中心にした町丁目） */
-  saved: { roomId: string; savedAt: string; model?: string; facts?: string[]; map?: { place: string }; topics: SavedTopic[] } | null;
+  saved: SavedReview | null;
+  /** このPCのローカル版に保存されている評価の時刻。クラウドのほうが新しいときは saved と食い違う。 */
+  localSavedAt?: string | null;
+  /**
+   * true なら、採点はこのブラウザからOpenAIを直接呼んで行う（公開サイトなど、ローカル版のAPIキーが無いとき）。
+   * APIキーは画面で入力してもらい、結果は暗号化してクラウドに保存する。
+   */
+  direct?: boolean;
 }
+
+const newer = (a: SavedReview | null, b: SavedReview | null) => (!a ? b : !b ? a : a.savedAt >= b.savedAt ? a : b);
+
+// 公開サイトで入力されたOpenAIのAPIキー。このページを開いているあいだだけ変数に持ち、どこにも保存しない
+// （localStorage・クッキー・クラウドのどれにも書かない。再読み込みやタブを閉じると消える）。
+let heldKey = '';
+const lookupNearby = nearbyLookup();
 
 async function requestStatus(url: string, options?: RequestInit): Promise<ReviewStatus> {
   const response = await fetch(url, { cache: 'no-store', ...options });
@@ -110,6 +124,12 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  // このブラウザから採点するとき（direct）に使うもの: 入力中のAPIキー、キーを覚えているか、採点や保存の失敗、保存できていない評価。
+  const [keyText, setKeyText] = useState('');
+  const [hasKey, setHasKey] = useState(() => heldKey !== '');
+  const [runError, setRunError] = useState('');
+  const [unsaved, setUnsaved] = useState<SavedReview | null>(null);
+  const keyId = useId();
   const sending = useRef(false);
   const startedFrom = useRef<string | null | undefined>(undefined);
   // null のあいだは既定の開き方に従う（一覧はAI評価があれば開く。各項目は「注意」だけ開く）。
@@ -125,50 +145,105 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   const topics = evaluateTopics(p, detail, market);
 
   // 読み込みと進行状況の確認はすべてGET。リロード後もサーバーで実行中の一括評価を引き継ぐ。
+  // クラウドに保存された評価があれば、それも読む（鍵付きリンクを開いた端末だけ）。新しいほうを表示する。
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    const stopped = () => controller.signal.aborted;
+    // クラウドの評価は、開いたときに1回だけ読む。ok は、クラウドに読み書きできるか。
+    let cloud: { ok: boolean; saved: SavedReview | null } | undefined;
     async function read() {
       try {
         const next = await requestStatus(url, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        if (next.busy && startedFrom.current === undefined) startedFrom.current = next.saved?.savedAt ?? null;
-        setStatus(next);
+        if (!cloud) {
+          const client = await reviewCloud();
+          // クラウドを読めないとき（保存先のルールが古い・圏外など）は、この端末で分かる範囲だけを出す。
+          cloud = client
+            ? await client.loadSaved([p.id, ...(p.aliases ?? [])]).then((found) => ({ ok: true, saved: found }), () => ({ ok: false, saved: null }))
+            : { ok: false, saved: null };
+        }
+        if (stopped()) return;
+        const best = newer(next.saved, cloud.saved);
+        if (next.busy && startedFrom.current === undefined) startedFrom.current = best?.savedAt ?? null;
+        setStatus({ ...next, saved: best, localSavedAt: next.saved?.savedAt ?? null, enabled: next.enabled || cloud.ok, direct: !next.enabled && cloud.ok });
         setError('');
         if (next.busy) timer = setTimeout(read, 1000);
       } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '評価を読み込めませんでした。');
+        if (!stopped()) setError(err instanceof Error ? err.message : '評価を読み込めませんでした。');
       }
     }
     void read();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [url, refresh]);
 
+  /** 評価をクラウドに保存する。保存できなかった評価は覚えておき、あとで保存し直せるようにする。 */
+  async function store(review: SavedReview) {
+    try {
+      const client = await reviewCloud();
+      if (!client) throw new Error('no cloud');
+      await client.putSaved(review);
+      setUnsaved(null);
+      setRunError('');
+    } catch {
+      setUnsaved(review);
+      setRunError('評価はできましたが、保存できませんでした。このまま画面を閉じると、結果は残りません。');
+    }
+  }
+
   async function start() {
     if (sending.current || busy || !status?.enabled) return;
+    const apiKey = status.direct ? keyText.trim() || heldKey : '';
+    if (status.direct && !apiKey) return;
     sending.current = true;
     startedFrom.current = saved?.savedAt ?? null;
     setSubmitting(true);
     setListOpen(true);
     setFilter(null);
+    setRunError('');
+    // address は、周辺施設を地図データで調べるのに使う（無ければ調べない）。
+    const input = { topics, facts: reviewFacts(p, detail, market, c), address: p.address || undefined };
     try {
-      setStatus(await requestStatus(url, {
+      if (status.direct) {
+        // このブラウザからOpenAIを呼ぶ。キーの送り先はOpenAIだけ。
+        const built = await buildReview({ id: p.id, ...input }, { generate: (facts) => generateReview(facts, { apiKey }), nearby: lookupNearby })
+          .catch((err: unknown) => {
+            // キーが違うときは、覚えているキーを捨てて入力し直してもらう
+            if ((err as { status?: number })?.status === 401) forgetKey();
+            throw new Error(describeProblem(err));
+          });
+        heldKey = apiKey;
+        setHasKey(true);
+        setKeyText('');
+        setStatus((now) => now && { ...now, saved: built });
+        await store(built);
+        return;
+      }
+      const posted = await requestStatus(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        // address は、サーバーが周辺施設を地図データで調べるのに使う（無ければ調べない）。
-        body: JSON.stringify({ previous: saved?.savedAt ?? null, topics, facts: reviewFacts(p, detail, market, c), address: p.address || undefined }),
-      }));
+        body: JSON.stringify({ previous: status.localSavedAt ?? null, ...input }),
+      });
+      setStatus((now) => ({ ...now, ...posted, saved: newer(posted.saved, now?.saved ?? null) }));
       setError('');
       setRefresh((n) => n + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '評価を開始できませんでした。');
+      const message = err instanceof Error ? err.message : '評価を開始できませんでした。';
+      if (status.direct) setRunError(message);
+      else setError(message);
     } finally {
       sending.current = false;
       setSubmitting(false);
     }
   }
 
+  function forgetKey() {
+    heldKey = '';
+    setHasKey(false);
+    setKeyText('');
+  }
+
+  const direct = Boolean(status?.direct);
   const working = busy || submitting;
-  const problem = error || status?.error;
+  const problem = error || runError || status?.error;
   const canRun = Boolean(status?.enabled) && !error;
   const savedTime = saved && new Date(saved.savedAt).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
   const justSaved = saved && startedFrom.current !== undefined && saved.savedAt !== startedFrom.current;
@@ -189,6 +264,20 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
     setOpenIds(next);
   }
 
+  // このブラウザから採点するときだけ出す、APIキーの入力欄。キーを覚えているあいだは、入力済みであることだけを示す。
+  const needKey = direct && !hasKey && !keyText.trim();
+  const keyField = direct && <div className="review-key">
+    {hasKey ? <p><Icon name="check" size={14} /> OpenAIのAPIキーは入力済みです。
+      <button type="button" className="link-btn" onClick={forgetKey}>キーを消す</button></p>
+      : <>
+        <label htmlFor={keyId}>OpenAIのAPIキー</label>
+        <input id={keyId} type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="sk-…"
+          value={keyText} onChange={(e) => setKeyText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && state.status !== 'loading') void start(); }} />
+      </>}
+    <small>キーはOpenAIへの送信にだけ使い、この端末にもサーバーにも保存しません。ページを閉じるか再読み込みすると消えます。</small>
+  </div>;
+
   return <section className="room-review" aria-labelledby={heading}>
     <header className="review-head">
       <h4 id={heading}><Icon name="spark" size={18} /> この部屋のAI評価</h4>
@@ -208,22 +297,26 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
     </div>
 
     {canRun && !saved && !working && <div className="review-cta">
-      <button type="button" className="btn primary" onClick={start} disabled={state.status === 'loading'}>
+      {keyField}
+      <button type="button" className="btn primary" onClick={start} disabled={state.status === 'loading' || needKey}>
         <Icon name="spark" size={18} /> 10項目をAIで評価する
       </button>
-      <small>{state.status === 'loading' ? '募集元の詳細情報を読み込み中…' : '掲載情報と通勤時間・家賃の上限をOpenAIに1回送ります。周辺施設は、住所から地図データで調べます。数十秒かかることがあります。'}</small>
+      <small>{state.status === 'loading' ? '募集元の詳細情報を読み込み中…'
+        : direct ? 'このブラウザから、掲載情報と通勤時間・家賃の上限をOpenAIに1回送ります。周辺施設は、住所から地図データで調べます。数十秒かかることがあります。'
+        : '掲載情報と通勤時間・家賃の上限をOpenAIに1回送ります。周辺施設は、住所から地図データで調べます。数十秒かかることがあります。'}</small>
     </div>}
     <div role="status" className={working ? 'review-status working' : 'review-status'}>
       {working ? <>
         <span className="review-progress" />
         <b>AIが10項目を評価しています…</b>
-        <span>数十秒かかることがあります。この画面を閉じても処理は続きます。</span>
+        <span>数十秒かかることがあります。{direct ? '終わるまで、この画面を開いたままにしてください。' : 'この画面を閉じても処理は続きます。'}</span>
       </> : justSaved && !problem ? <><Icon name="check" size={16} /> 評価が完了し、保存しました。</> : null}
     </div>
-    {status && !status.enabled && <p className="review-note">新しい評価を生成するには、APIキーを設定したPCのローカル版で開いてください。</p>}
+    {status && !status.enabled && <p className="review-note">新しい評価を生成するには、鍵付きリンクを開いた端末か、APIキーを設定したPCのローカル版で開いてください。</p>}
     {problem && <div className="review-error" role="alert">
-      <p>{problem} {saved && '前回の評価は保存されています。'}</p>
-      {error && <button type="button" className="link-btn" onClick={() => setRefresh((n) => n + 1)}>保存状況を再読み込み</button>}
+      <p>{problem} {saved && !unsaved && '前回の評価は保存されています。'}</p>
+      {error ? <button type="button" className="link-btn" onClick={() => setRefresh((n) => n + 1)}>保存状況を再読み込み</button>
+        : unsaved && <button type="button" className="link-btn" onClick={() => void store(unsaved)}>もう一度保存する</button>}
     </div>}
 
     <div className="review-list-head">
@@ -258,11 +351,12 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
         <summary>AIに渡した情報を見る{saved.model && `（${saved.model}）`}</summary>
         <ul>{saved.facts.map((line, i) => <li key={i}>{line}</li>)}</ul>
       </details>}
+      {canRun && !working && keyField}
       {canRun && <div className="review-again">
-        <button type="button" className="btn ghost small" onClick={start} disabled={working || state.status === 'loading'}>
+        <button type="button" className="btn ghost small" onClick={start} disabled={working || state.status === 'loading' || needKey}>
           <Icon name="refresh" size={16} /> {working ? '評価中…' : '再評価する'}
         </button>
-        <small>OpenAIをもう1回呼び出します。</small>
+        <small>{direct ? 'このブラウザから、OpenAIをもう1回呼び出します。' : 'OpenAIをもう1回呼び出します。'}</small>
       </div>}
     </footer>}
   </section>;

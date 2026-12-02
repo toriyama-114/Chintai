@@ -28,6 +28,20 @@
           ".validate": false
         }
       }
+    },
+    "reviews": {
+      "$board": {
+        ".read": "$board.matches(/^[0-9a-f]{32}$/)",
+        ".write": "$board.matches(/^[0-9a-f]{32}$/)",
+        "saved": {
+          "$room": {
+            ".validate": "$room.matches(/^[0-9a-f]{24}$/) && newData.isString() && newData.val().length < 100000"
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
     }
   }
 }

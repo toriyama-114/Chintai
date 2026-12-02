@@ -1062,6 +1062,49 @@ main {
   margin-top: 10px;
 }
 
+.review-key {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+}
+
+.review-key label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.review-key input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #faf7f1;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.review-key input:focus {
+  outline: 0;
+  border-color: var(--brand);
+  background: var(--surface);
+}
+
+.review-key p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.review-cta .review-key small,
+.review-key small {
+  font-size: 12px;
+  color: var(--sub);
+  text-align: left;
+}
+
 .review-status {
   display: flex;
   align-items: center;

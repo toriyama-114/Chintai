@@ -1,7 +1,8 @@
 // 部屋のまわりの施設を、地図データから調べる。APIキーは要らない。
 // - 住所 → 座標: 国土地理院の住所検索（町丁目までの住所なので、返るのは町丁目の中心）
 // - 施設: OpenStreetMap の Overpass API（公開サーバーは混むことがあるので、応答したサーバーを次回も先に使う）
-const headers = { 'User-Agent': 'futaribeya-local' };
+// PC のローカル版と、公開サイトのブラウザの両方から使う。ブラウザは自分で名乗るので、名乗りを付けるのは PC からのときだけ。
+const headers = typeof document === 'undefined' ? { 'User-Agent': 'futaribeya-local' } : {};
 const SERVERS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.openstreetmap.fr/api/interpreter',

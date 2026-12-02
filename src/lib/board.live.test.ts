@@ -12,6 +12,7 @@ import { createBoard, histId } from './board';
 import { createCondSync } from './cond-sync';
 import { fromParams, toParams } from './conditions';
 import { KEY_A } from './fake-db';
+import { createReviewCloud } from './review-cloud';
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
 const live = Boolean(env?.LIVE_BOARD) && Boolean(BOARD_DB_URL);
@@ -91,6 +92,27 @@ describe.skipIf(!live)('実際の保存先での確認（テスト用のボー�
     expect((await fetch(`${BOARD_DB_URL}/boards.json`)).status).toBe(401);
     await put(`${base}.json`, null);
   });
+
+  it('ルール: AI評価の保存先も、決まった形の書き込みだけを受け付け、保存した評価を読み戻せる', async () => {
+    const reviews = base.replace('/boards/', '/reviews/');
+    const room = 'a'.repeat(24);
+    const ok = async (path: string, value: unknown) => (await put(`${reviews}${path}.json`, value)).status;
+    try {
+      expect(await ok(`/saved/${room}`, 'x'.repeat(99999))).toBe(200);
+      expect(await ok(`/saved/${room}`, 'x'.repeat(100000))).toBe(401);
+      expect(await ok(`/saved/${room}`, { nested: true })).toBe(401);
+      expect(await ok('/saved/short', 'x')).toBe(401);
+      expect(await ok('/other', 'x')).toBe(401);
+      expect((await fetch(`${BOARD_DB_URL}/reviews.json`)).status).toBe(401);
+
+      const cloud = await createReviewCloud(BOARD_DB_URL, KEY_A);
+      const saved = { roomId: 's000000000101', savedAt: new Date().toISOString(), topics: [] };
+      await cloud.putSaved(saved);
+      expect(await cloud.loadSaved(['s000000000202', 's000000000101'])).toEqual(saved);
+    } finally {
+      await put(`${reviews}.json`, null);
+    }
+  }, 30_000);
 
   it('2 台で開く: 開いただけでは変わらず、1 つ変えても相手の条件は残り、履歴から戻せる', async () => {
     const me = await device();
