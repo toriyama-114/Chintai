@@ -13,6 +13,7 @@ import {
 } from '../lib/conditions';
 import { useDetail } from '../lib/detail';
 import { Icon } from './Icon';
+import { NearbyPlaces } from './NearbyPlaces';
 import { AccessLine, PlanImage } from './PropertyCard';
 import { Sheet } from './Sheet';
 import { RoomReview } from './RoomReview';
@@ -164,6 +165,8 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, onFav, onShare
           {commuteRow('B', c.commuteB?.station, hit.b, c.commuteB?.max)}
           <p className="hint">駅徒歩＋乗車・乗り換え時間の概算です。正確な時間はGoogleマップで、到着時刻を指定して確かめてください。</p>
         </section>
+
+        {fav && p.address && <NearbyPlaces address={p.address} />}
 
         <section>
           <h4>物件概要</h4>

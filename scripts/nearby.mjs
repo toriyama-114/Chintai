@@ -7,6 +7,7 @@ const SERVERS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.openstreetmap.fr/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 const NEAR = 500;
 const FAR = 800;
@@ -43,8 +44,8 @@ export async function geocode(address, fetcher = fetch) {
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng, title: String(hit.properties.title) } : null;
 }
 
-/** Overpass の結果を、種類ごとに「500m以内・800m以内の件数」と「近い3件」の行にまとめる。 */
-export function summarize(elements, origin) {
+/** Overpass の結果から、買い物・通院の施設を半径800m以内で近い順に並べる（画面の一覧と AI への材料の両方で使う）。 */
+export function collectPlaces(elements, origin) {
   const places = [];
   for (const element of elements) {
     const tags = element.tags ?? {};
@@ -55,9 +56,23 @@ export function summarize(elements, origin) {
     const meters = Math.hypot((lng - origin.lng) * Math.cos((origin.lat * Math.PI) / 180) * 111320, (lat - origin.lat) * 110940);
     if (meters > FAR) continue;
     const hours = typeof tags.opening_hours === 'string' ? tags.opening_hours.slice(0, 40) : '';
-    places.push({ category, meters, name: tags.name || tags.brand || '名称不明', hours: hours === '24/7' ? '24時間営業' : hours && '営業 ' + hours });
+    places.push({ category, meters, lat, lng, name: tags.name || tags.brand || '名称不明', hours: hours === '24/7' ? '24時間営業' : hours && '営業 ' + hours });
   }
-  places.sort((a, b) => a.meters - b.meters);
+  return places.sort((a, b) => a.meters - b.meters);
+}
+
+/** 画面に出すための、種類ごとの施設の一覧。距離は 50m 単位に丸める。 */
+export function groupPlaces(places) {
+  return CATEGORIES.map((category) => ({
+    label: category.label,
+    places: places.filter((place) => place.category === category).map(({ name, meters, hours, lat, lng }) =>
+      ({ name, meters: Math.max(50, Math.round(meters / 50) * 50), hours, lat, lng })),
+  }));
+}
+
+/** Overpass の結果を、種類ごとに「500m以内・800m以内の件数」と「近い3件」の行にまとめる。 */
+export function summarize(elements, origin) {
+  const places = collectPlaces(elements, origin);
   return [
     `周辺施設（地図データ）：OpenStreetMapで「${origin.title}」の中心から半径${FAR}mを検索した結果。距離は直線で、建物の正確な位置とは数百mずれることがある。地図に未登録の店は含まれない`,
     ...CATEGORIES.map((category) => {
@@ -103,7 +118,7 @@ export function nearbyLookup(fetcher = fetch) {
       const index = (preferred + tried) % SERVERS.length;
       try {
         const res = await fetcher(SERVERS[index], {
-          method: 'POST', signal: AbortSignal.timeout(10000),
+          method: 'POST', signal: AbortSignal.timeout(15000),
           headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query),
         });
         if (!res.ok) continue;
@@ -125,7 +140,9 @@ export function nearbyLookup(fetcher = fetch) {
       const origin = await geocode(address, fetcher);
       const elements = origin && await search(origin);
       if (!elements) return null;
-      const value = { place: origin.title, lines: summarize(elements, origin), concerns: summarizeConcerns(elements, origin) };
+      // groups は画面の一覧用。AI評価に渡すのは lines と concerns で、評価と一緒に保存するのは place だけ。
+      const value = { place: origin.title, lines: summarize(elements, origin), concerns: summarizeConcerns(elements, origin),
+        groups: groupPlaces(collectPlaces(elements, origin)), radius: FAR };
       cache.set(address, { at: Date.now(), value });
       return value;
     } catch {

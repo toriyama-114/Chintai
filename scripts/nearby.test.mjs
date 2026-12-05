@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { geocode, nearbyLookup, summarize, summarizeConcerns } from './nearby.mjs';
+import { collectPlaces, geocode, groupPlaces, nearbyLookup, summarize, summarizeConcerns } from './nearby.mjs';
 
 const origin = { lat: 35.7, lng: 139.81, title: '東京都墨田区錦糸一丁目' };
 // 緯度 0.001 度が約 111m。北へ meters だけ離れた地点を作る。
@@ -29,6 +29,18 @@ it('種類ごとに500m・800m以内の件数と、近い3件を距離つきで�
     '周辺のスーパー：800m以内に見つからない', '周辺のコンビニ：800m以内に見つからない',
     '周辺のドラッグストア・薬局：800m以内に見つからない', '周辺の病院・診療所：800m以内に見つからない',
   ]);
+});
+
+it('画面の一覧は、種類ごとに近い順で、距離を50m単位に丸める', () => {
+  const groups = groupPlaces(collectPlaces([
+    north(620, { shop: 'supermarket', name: 'ライフ', opening_hours: 'Mo-Su 09:30-23:00' }),
+    north(10, { shop: 'supermarket', name: 'まいばすけっと' }),
+    north(20, { shop: 'convenience', name: 'セブン-イレブン', opening_hours: '24/7' }),
+    north(900, { shop: 'convenience', name: '範囲外' }),
+  ], origin));
+  expect(groups[0].places.map((p) => [p.name, p.meters, p.hours])).toEqual([['まいばすけっと', 50, ''], ['ライフ', 600, '営業 Mo-Su 09:30-23:00']]);
+  expect(groups[1].places.map((p) => [p.name, p.hours])).toEqual([['セブン-イレブン', '24時間営業']]);
+  expect(groups[2].places).toEqual([]);
 });
 
 it('掲載文がふつう触れないもの（線路・幹線道路・歓楽街の店・墓地など）を、あるかどうかで1行にまとめる', () => {
@@ -66,6 +78,10 @@ it('応答しないサーバーを飛ばして次を試し、同じ住所は調�
   const first = await nearby('東京都墨田区錦糸1');
   expect(first.place).toBe(origin.title);
   expect(first.lines[2]).toContain('ローソン 約100m');
+  // 画面の一覧用に、種類ごとの施設を座標つきで返す。
+  expect(first.radius).toBe(800);
+  expect(first.groups.map((g) => g.label)).toEqual(['スーパー', 'コンビニ', 'ドラッグストア・薬局', '病院・診療所']);
+  expect(first.groups[1].places).toEqual([{ name: 'ローソン', meters: 100, hours: '', lat: origin.lat + 100 / 110940, lng: origin.lng }]);
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(await nearby('東京都墨田区錦糸1')).toBe(first);
   expect(fetcher).toHaveBeenCalledTimes(3);
