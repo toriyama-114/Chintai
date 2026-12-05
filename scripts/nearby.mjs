@@ -16,6 +16,7 @@ const CATEGORIES = [
   { label: 'コンビニ', match: (t) => t.shop === 'convenience' },
   { label: 'ドラッグストア・薬局', match: (t) => t.shop === 'chemist' || t.amenity === 'pharmacy' },
   { label: '病院・診療所', match: (t) => ['hospital', 'clinic', 'doctors'].includes(t.amenity) },
+  { label: 'ジム', match: (t) => t.leisure === 'fitness_centre' },
 ];
 // 募集の掲載文がふつう触れない、暮らしに響きうるもの。こちらは半径を狭くして、あるかどうかだけを調べる。
 // （線路や道路は長いので、距離は出さない。調べる中心も建物ではなく町丁目の中心。）
@@ -109,7 +110,7 @@ export function nearbyLookup(fetcher = fetch) {
   async function search(origin) {
     const around = `(around:${FAR},${origin.lat},${origin.lng})`;
     const close = `(around:${CLOSE},${origin.lat},${origin.lng})`;
-    const query = `[out:json][timeout:10];(nwr${around}[shop~"^(supermarket|convenience|chemist)$"];nwr${around}[amenity~"^(pharmacy|hospital|clinic|doctors)$"];`
+    const query = `[out:json][timeout:25];(nwr${around}[shop~"^(supermarket|convenience|chemist)$"];nwr${around}[amenity~"^(pharmacy|hospital|clinic|doctors)$"];nwr${around}[leisure=fitness_centre];`
       + `way${close}[railway~"^(rail|light_rail|tram|monorail)$"];way${close}[highway~"^(motorway|trunk|primary)$"];`
       + `nwr${close}[amenity~"^(bar|pub|nightclub|stripclub|gambling|casino|love_hotel|grave_yard|funeral_hall|crematorium)$"];`
       + `nwr${close}[leisure=adult_gaming_centre];nwr${close}[shop=funeral_directors];nwr${close}[landuse~"^(cemetery|industrial)$"];nwr${close}[man_made=works];`
@@ -118,7 +119,7 @@ export function nearbyLookup(fetcher = fetch) {
       const index = (preferred + tried) % SERVERS.length;
       try {
         const res = await fetcher(SERVERS[index], {
-          method: 'POST', signal: AbortSignal.timeout(15000),
+          method: 'POST', signal: AbortSignal.timeout(25000),
           headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query),
         });
         if (!res.ok) continue;

@@ -33,6 +33,7 @@ import { ReviewBatch } from './components/ReviewBatch';
 import { board, initialBoard } from './lib/board';
 import { createCondSync } from './lib/cond-sync';
 import { useFavorites } from './lib/favorites';
+import { useNearbyCollector } from './lib/nearby-collect';
 import { useSavedConds } from './lib/saved';
 import { DRAFT_DAYS, findDrafts, useDraftSkips } from './lib/drafts';
 
@@ -256,6 +257,8 @@ export default function App() {
   // ドラフト: お気に入りに似た条件の新着物件（lib/drafts.ts）
   const draftSkips = useDraftSkips();
   const favRooms = useMemo(() => favIds.flatMap((id) => data.byId.get(id) ?? []), [favIds, data]);
+  // お気に入りの部屋の周辺施設を、まだ調べていないものから集めてクラウドに残す（lib/nearby-collect.ts）
+  useNearbyCollector(favRooms);
   const drafts = useMemo(() => findDrafts(data.properties, favRooms, new Set(draftSkips.ids)), [data, favRooms, draftSkips.ids]);
   // 見送った物件のうち、見送っていなければいまもドラフトに出るもの（「戻す」の対象）
   const skippedDrafts = useMemo(() => {

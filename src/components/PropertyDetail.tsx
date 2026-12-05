@@ -166,7 +166,7 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, onFav, onShare
           <p className="hint">駅徒歩＋乗車・乗り換え時間の概算です。正確な時間はGoogleマップで、到着時刻を指定して確かめてください。</p>
         </section>
 
-        {fav && p.address && <NearbyPlaces address={p.address} />}
+        {fav && p.address && <NearbyPlaces roomId={p.id} address={p.address} />}
 
         <section>
           <h4>物件概要</h4>

@@ -8,6 +8,7 @@
     "fetch": "node scripts/fetch-suumo.mjs",
     "publish-data": "node scripts/publish-data.mjs",
     "conditions": "node scripts/board-log.mjs",
+    "nearby": "node scripts/nearby-collect.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

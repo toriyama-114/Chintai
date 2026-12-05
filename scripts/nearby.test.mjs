@@ -18,6 +18,7 @@ it('種類ごとに500m・800m以内の件数と、近い3件を距離つきで�
     north(900, { amenity: 'pharmacy', name: '範囲外の薬局' }),
     // 建物として登録された施設は、中心点（center）で距離を測る。
     { type: 'way', center: { lat: origin.lat + 600 / 110940, lon: origin.lng }, tags: { amenity: 'hospital', name: '総合病院' } },
+    north(400, { leisure: 'fitness_centre', name: 'エニタイムフィットネス', opening_hours: '24/7' }),
     north(100, { amenity: 'cafe', name: '対象外の店' }),
   ], origin);
   expect(lines[0]).toContain('「東京都墨田区錦糸一丁目」の中心から半径800m');
@@ -25,9 +26,10 @@ it('種類ごとに500m・800m以内の件数と、近い3件を距離つきで�
   expect(lines[2]).toBe('周辺のコンビニ：500m以内に1件・800m以内に1件。近い順に セブン-イレブン 約50m（24時間営業）');
   expect(lines[3]).toBe('周辺のドラッグストア・薬局：500m以内に1件・800m以内に1件。近い順に 名称不明 約300m');
   expect(lines[4]).toBe('周辺の病院・診療所：500m以内に0件・800m以内に1件。近い順に 総合病院 約600m');
+  expect(lines[5]).toBe('周辺のジム：500m以内に1件・800m以内に1件。近い順に エニタイムフィットネス 約400m（24時間営業）');
   expect(summarize([], origin).slice(1)).toEqual([
     '周辺のスーパー：800m以内に見つからない', '周辺のコンビニ：800m以内に見つからない',
-    '周辺のドラッグストア・薬局：800m以内に見つからない', '周辺の病院・診療所：800m以内に見つからない',
+    '周辺のドラッグストア・薬局：800m以内に見つからない', '周辺の病院・診療所：800m以内に見つからない', '周辺のジム：800m以内に見つからない',
   ]);
 });
 
@@ -80,7 +82,7 @@ it('応答しないサーバーを飛ばして次を試し、同じ住所は調�
   expect(first.lines[2]).toContain('ローソン 約100m');
   // 画面の一覧用に、種類ごとの施設を座標つきで返す。
   expect(first.radius).toBe(800);
-  expect(first.groups.map((g) => g.label)).toEqual(['スーパー', 'コンビニ', 'ドラッグストア・薬局', '病院・診療所']);
+  expect(first.groups.map((g) => g.label)).toEqual(['スーパー', 'コンビニ', 'ドラッグストア・薬局', '病院・診療所', 'ジム']);
   expect(first.groups[1].places).toEqual([{ name: 'ローソン', meters: 100, hours: '', lat: origin.lat + 100 / 110940, lng: origin.lng }]);
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(await nearby('東京都墨田区錦糸1')).toBe(first);
