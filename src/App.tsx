@@ -258,9 +258,13 @@ export default function App() {
   // ドラフト: お気に入りに似た条件の新着物件（lib/drafts.ts）
   const draftSkips = useDraftSkips();
   const favRooms = useMemo(() => favIds.flatMap((id) => data.byId.get(id) ?? []), [favIds, data]);
-  // お気に入りの部屋の周辺施設を、まだ調べていないものから集めてクラウドに残す（lib/nearby-collect.ts）
-  useNearbyCollector(favRooms);
   const drafts = useMemo(() => findDrafts(data.properties, favRooms, new Set(draftSkips.ids)), [data, favRooms, draftSkips.ids]);
+  // お気に入りとドラフトの部屋の周辺施設を、まだ調べていないものから集めてクラウドに残す（lib/nearby-collect.ts）。
+  // お気に入りを先に調べる。ドラフトでまとめた同じ建物の部屋は住所が同じなので、地図データを調べるのは 1 回で済む。
+  const draftRooms = useMemo(() => drafts.flatMap((m) => [m.p, ...m.others]), [drafts]);
+  const nearbyRooms = useMemo(() => [...favRooms, ...draftRooms], [favRooms, draftRooms]);
+  useNearbyCollector(nearbyRooms);
+  const draftRoomSet = useMemo(() => new Set(draftRooms.map((p) => p.id)), [draftRooms]);
   // 見送った物件のうち、見送っていなければいまもドラフトに出るもの（「戻す」の対象）
   // （同じ建物・同じ間取りでまとめた 1 件を 1 件と数える）
   const skippedDrafts = useMemo(() => {
@@ -787,6 +791,7 @@ export default function App() {
                 onOpenRoom={(id) => open({ t: 'room', id })}
                 c={cond}
                 fav={favIds.includes(p.id)}
+                nearby={favIds.includes(p.id) || draftRoomSet.has(p.id)}
                 onFav={() => toggleFav(p.id)}
                 onShare={() => open({ t: 'share', kind: 'room', id: p.id })}
                 onPickCommute={(who) => open({ t: 'commute', who })}

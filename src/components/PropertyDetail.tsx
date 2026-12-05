@@ -24,6 +24,8 @@ interface Props {
   onOpenRoom: (id: string) => void;
   c: Conditions;
   fav: boolean;
+  /** 周辺施設の一覧を出すか（お気に入りと、ドラフトに出ている部屋。どちらも自動で調べてある） */
+  nearby?: boolean;
   onFav: () => void;
   onShare: () => void;
   onPickCommute: (who: Who) => void;
@@ -41,7 +43,7 @@ function listedLabel(p: Property): string | null {
   return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
 }
 
-export function PropertyDetail({ p, listings, onOpenRoom, c, fav, onFav, onShare, onPickCommute, onClose }: Props) {
+export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, onFav, onShare, onPickCommute, onClose }: Props) {
   const hit = annotate(p, c);
   const cost = initialCost(p);
   const state = useDetail(p);
@@ -166,7 +168,7 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, onFav, onShare
           <p className="hint">駅徒歩＋乗車・乗り換え時間の概算です。正確な時間はGoogleマップで、到着時刻を指定して確かめてください。</p>
         </section>
 
-        {fav && p.address && <NearbyPlaces roomId={p.id} address={p.address} />}
+        {nearby && p.address && <NearbyPlaces roomId={p.id} address={p.address} />}
 
         <section>
           <h4>物件概要</h4>

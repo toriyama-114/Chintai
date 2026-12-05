@@ -1,6 +1,7 @@
-// お気に入りの部屋の周辺施設を集めて、クラウドに残す。
-// - お気に入りに入っている部屋のうち、まだ調べていない（または 30 日より古い・住所が変わった）ものを 1 件ずつ調べる。
-//   アプリを開いたときと、お気に入りに足したときに動く。ほかの端末で足したお気に入りも、取り込んだ時点で調べる。
+// お気に入りとドラフトの部屋の周辺施設を集めて、クラウドに残す。
+// - お気に入りとドラフトに入っている部屋のうち、まだ調べていない（または 30 日より古い・住所が変わった）ものを 1 件ずつ調べる。
+//   アプリを開いたとき、お気に入りに足したとき、ドラフトに新着が入ったときに動く。ほかの端末で足したお気に入りも、取り込んだ時点で調べる。
+// - 同じ住所の部屋（同じ建物のほかの部屋など）は、地図データを調べ直さずに同じ結果を使う。
 // - 結果は scripts/nearby-store.mjs の形でクラウドに暗号化して保存するので、2 台目の端末や次に開いたときは調べ直さない。
 // - 鍵が無い・保存先が未設定の環境では、このページを開いているあいだだけ覚えておく。
 import { useEffect } from 'react';
@@ -28,6 +29,12 @@ function store(): Promise<NearbyStore | null> {
 }
 
 const memory = new Map<string, SavedNearby>();
+/** 住所ごとの、いちばん新しい結果（同じ建物のほかの部屋は、地図データを調べ直さずにこれを使う） */
+const byAddress = new Map<string, SavedNearby>();
+const remember = (saved: SavedNearby) => {
+  memory.set(saved.roomId, saved);
+  byAddress.set(saved.address, saved);
+};
 const inflight = new Map<string, Promise<SavedNearby | null>>();
 const failedAt = new Map<string, number>();
 
@@ -46,20 +53,26 @@ export function nearbyFor(roomId: string, address: string): Promise<SavedNearby 
       try {
         const saved = await cloud.load(roomId);
         if (isFresh(saved, address)) {
-          memory.set(roomId, saved);
+          remember(saved);
           return saved;
         }
       } catch {
         // 読めなくても、調べて表示はする
       }
     }
-    const found = await lookupNearby(address);
-    if (!found?.groups || !found.radius) {
-      failedAt.set(roomId, Date.now());
-      return null;
+    const same = byAddress.get(address);
+    let saved: SavedNearby;
+    if (isFresh(same ?? null, address)) {
+      saved = { ...same!, roomId };
+    } else {
+      const found = await lookupNearby(address);
+      if (!found?.groups || !found.radius) {
+        failedAt.set(roomId, Date.now());
+        return null;
+      }
+      saved = toSaved(roomId, address, { ...found, groups: found.groups, radius: found.radius });
     }
-    const saved = toSaved(roomId, address, { ...found, groups: found.groups, radius: found.radius });
-    memory.set(roomId, saved);
+    remember(saved);
     failedAt.delete(roomId);
     await cloud?.put(saved).catch(() => {
       // 保存できなくても、このページを開いているあいだは memory から使う

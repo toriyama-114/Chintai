@@ -1,6 +1,7 @@
 // いまお気に入りに入っている部屋の周辺施設を、まだ調べていないものだけ調べてクラウドに残す。
 //
 //   npm run nearby
+//   npm run nearby -- s000107437930 s000111363316 …   （お気に入りに加えて、ドラフトなどの部屋も調べる）
 //
 // - お気に入りは共有ボードから読むだけで、書き換えない。
 // - ふだんはアプリがお気に入りに足したときに自動で調べる（src/lib/nearby-collect.ts）。これは、まとめて埋めたいとき用。
@@ -66,9 +67,10 @@ async function main() {
   }
   const store = await nearbyStore({ dbUrl, keyB64: (await readFile(keyPath, 'utf8')).trim() });
   const favs = await readFavs(store, dbUrl);
+  const extra = process.argv.slice(2).filter((id) => /^[sd]\d{1,20}$/.test(id));
   const { properties } = JSON.parse(await readFile(resolve(ROOT, 'public/data/properties.json'), 'utf8'));
-  console.log(`お気に入り ${favs.length} 件の周辺施設を確かめます。`);
-  const r = await collect({ favs, rooms: properties, store, log: (line) => console.log(line) });
+  console.log(`お気に入り ${favs.length} 件${extra.length ? `とほかの部屋 ${extra.length} 件` : ''}の周辺施設を確かめます。`);
+  const r = await collect({ favs: [...favs, ...extra], rooms: properties, store, log: (line) => console.log(line) });
   console.log(`調べて保存 ${r.saved.length} 件・保存済み ${r.kept.length} 件・調べられず ${r.failed.length} 件・募集が終わって一覧に無い ${r.missing.length} 件`);
   if (r.failed.length) process.exitCode = 1;
 }
