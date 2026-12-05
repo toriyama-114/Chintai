@@ -189,6 +189,16 @@ export async function replaceFile(tmp, dest) {
   await rm(tmp, { force: true });
 }
 
+/**
+ * 詳細ページを読む順番に並べた、設備の分からない部屋（fx: false）。
+ * 見つけた日の古い順に読む。一覧の順（エリアの順）のままだと、毎回前のほうのエリアの新着だけで
+ * 1 回の上限を使い切り、後ろのエリアの部屋がいつまでも読まれないため。
+ * 見つけた日の分からない部屋（初回の取得で見つけた部屋）がいちばん古い。同じ日なら一覧の順。
+ */
+export function detailQueue(properties) {
+  return properties.filter((p) => (p.source ?? 'suumo') === 'suumo' && p.fx === false).sort((a, b) => (a.firstSeen ?? '').localeCompare(b.firstSeen ?? ''));
+}
+
 /** 別のサイトに載っている同じ部屋を見分けるためのキー（所在地・階・賃料・間取り・面積） */
 const crossKey = (p) => [p.address, p.floor, p.rent, p.layout, p.area].join('|');
 
@@ -294,11 +304,47 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     scope.push({ name: area.name, pref: area.pref, pages: Math.min(page, pageLimit), total, truncated: page > pageLimit });
   }
 
+  // ---- D-ROOM ----
+  if (sources.includes('droom') && !scanOnly) {
+    const hadDroom = previousOf('droom').length > 0;
+    let droom = previousOf('droom');
+    if (run.includes('droom')) {
+      try {
+        droom = await fetchDroom({
+          config,
+          areas,
+          log,
+          maxPages,
+          // はじめて D-ROOM を取り込む回は、全件が「今日見つけた物件」になってしまうので日付を付けない
+          firstSeenOf: (id) => (firstSeenById.has(id) ? firstSeenById.get(id) : hadDroom ? today : null),
+        });
+      } catch (err) {
+        log(`D-ROOM の取得に失敗しました。前回の D-ROOM のデータ（${droom.length} 部屋）をそのまま使います: ${err?.message ?? err}`);
+      }
+    }
+    // 同じ部屋が SUUMO にも載っていれば、管理会社のサイトである D-ROOM のほうを残す。
+    // 消える SUUMO 側の ID は aliases（別名）として持たせ、その ID で保存したお気に入りや共有リンクが切れないようにする。
+    const suumoByKey = new Map([...byId.values()].map((p) => [crossKey(p), p.id]));
+    const previousAliases = new Map(previousOf('droom').map((p) => [p.id, p.aliases ?? []]));
+    let merged = 0;
+    for (const p of droom) {
+      const aliases = new Set([...(previousAliases.get(p.id) ?? []), ...(p.aliases ?? [])]);
+      const dup = suumoByKey.get(crossKey(p));
+      if (dup) {
+        aliases.add(dup);
+        if (byId.delete(dup)) merged++;
+      }
+      byId.set(p.id, aliases.size ? { ...p, aliases: [...aliases] } : p);
+    }
+    if (merged) log(`SUUMO と D-ROOM の両方に載っていた ${merged} 部屋を 1 件にまとめました。`);
+  }
+
   // ---- 新しく見つかった部屋の設備（SUUMO の詳細ページ）----
   // 設備ごとの調査は「その時点で載っていた部屋」にしか効かないので、あとから載った部屋は 1 件ずつ詳細を読む。
   // 詳細からは、二人入居の可否・構造・向きも分かる。
+  // D-ROOM とまとめた部屋は、上で byId から外れているので読まない（D-ROOM 側に詳細がある）。
   if (run.includes('suumo') && !maxPages) {
-    const waiting = [...byId.values()].filter((p) => p.fx === false);
+    const waiting = detailQueue([...byId.values()]);
     const pending = waiting.slice(0, Math.max(0, config.detailsPerRun ?? DETAILS_PER_RUN));
     if (pending.length) {
       log(
@@ -335,41 +381,6 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     }
     await mkdir(DATA_DIR, { recursive: true });
     await writeFile(DETAILS_PATH, JSON.stringify(details));
-  }
-
-  // ---- D-ROOM ----
-  if (sources.includes('droom') && !scanOnly) {
-    const hadDroom = previousOf('droom').length > 0;
-    let droom = previousOf('droom');
-    if (run.includes('droom')) {
-      try {
-        droom = await fetchDroom({
-          config,
-          areas,
-          log,
-          maxPages,
-          // はじめて D-ROOM を取り込む回は、全件が「今日見つけた物件」になってしまうので日付を付けない
-          firstSeenOf: (id) => (firstSeenById.has(id) ? firstSeenById.get(id) : hadDroom ? today : null),
-        });
-      } catch (err) {
-        log(`D-ROOM の取得に失敗しました。前回の D-ROOM のデータ（${droom.length} 部屋）をそのまま使います: ${err?.message ?? err}`);
-      }
-    }
-    // 同じ部屋が SUUMO にも載っていれば、管理会社のサイトである D-ROOM のほうを残す。
-    // 消える SUUMO 側の ID は aliases（別名）として持たせ、その ID で保存したお気に入りや共有リンクが切れないようにする。
-    const suumoByKey = new Map([...byId.values()].map((p) => [crossKey(p), p.id]));
-    const previousAliases = new Map(previousOf('droom').map((p) => [p.id, p.aliases ?? []]));
-    let merged = 0;
-    for (const p of droom) {
-      const aliases = new Set([...(previousAliases.get(p.id) ?? []), ...(p.aliases ?? [])]);
-      const dup = suumoByKey.get(crossKey(p));
-      if (dup) {
-        aliases.add(dup);
-        if (byId.delete(dup)) merged++;
-      }
-      byId.set(p.id, aliases.size ? { ...p, aliases: [...aliases] } : p);
-    }
-    if (merged) log(`SUUMO と D-ROOM の両方に載っていた ${merged} 部屋を 1 件にまとめました。`);
   }
 
   // 設備の調査だけを進めるときは、前回のデータをそのまま使う
