@@ -23,7 +23,15 @@ export interface DraftMatch {
   like: Property;
   /** 似ている点（画面に出す短い言葉） */
   reasons: string[];
+  /** 同じ建物・同じ間取りで、ほかに新着の部屋（階や面積の違う部屋や、同じ部屋の別の掲載）。p と同じ並び順 */
+  others: Property[];
 }
+
+/**
+ * 同じ建物の同じ間取り（2LDK など）か。新築の建物は同じ間取りの部屋が階違い・面積違いで何件も載り、
+ * 同じ部屋が建物名を伏せた掲載（「〇〇線 〇〇駅 13階建 新築」など）でも載るので、名前と面積は比べない。
+ */
+const buildingKey = (p: Property) => [p.type, p.address, p.floors, p.age, p.layoutLabel].join('|');
 
 const monthly = (p: Property) => p.rent + p.fee;
 const station = (name: string) => canonicalStation(name) ?? name;
@@ -50,6 +58,7 @@ export function similarTo(p: Property, f: Property): string[] | null {
 
 /**
  * ドラフトに出す物件。新着順（同じ日なら月額の差が小さい順）。
+ * 同じ建物・同じ間取りの部屋は 1 件にまとめ、いちばん上に来る部屋を代表にして、残りを others に入れる。
  * @param favorites お気に入りの物件（いまのデータにあるもの）
  * @param skip 「見送る」を押した物件の ID
  */
@@ -63,14 +72,22 @@ export function findDrafts(properties: Property[], favorites: Property[], skip: 
     for (const f of favorites) {
       const reasons = similarTo(p, f);
       const gap = Math.abs(monthly(p) - monthly(f));
-      if (reasons && (!best || gap < best.gap)) best = { p, like: f, reasons, gap };
+      if (reasons && (!best || gap < best.gap)) best = { p, like: f, reasons, gap, others: [] };
     }
     if (best) out.push(best);
   }
-  return out
-    .sort((a, b) => (a.p.daysAgo ?? 0) - (b.p.daysAgo ?? 0) || a.gap - b.gap || a.p.id.localeCompare(b.p.id))
-    .map(({ gap: _gap, ...m }) => m);
+  out.sort((a, b) => (a.p.daysAgo ?? 0) - (b.p.daysAgo ?? 0) || a.gap - b.gap || a.p.id.localeCompare(b.p.id));
+  const groups = new Map<string, DraftMatch & { gap: number }>();
+  for (const m of out) {
+    const head = groups.get(buildingKey(m.p));
+    if (head) head.others.push(m.p);
+    else groups.set(buildingKey(m.p), m);
+  }
+  return [...groups.values()].map(({ gap: _gap, ...m }) => m);
 }
+
+/** ドラフトの 1 件にまとめた部屋の ID（代表と、同じ建物・同じ間取りのほかの部屋）。「見送る」はまとめて外す。 */
+export const draftRoomIds = (m: DraftMatch) => [m.p.id, ...m.others.map((p) => p.id)];
 
 // ---- 「見送る」を押した物件（この端末に保存） ----
 
@@ -105,7 +122,7 @@ export function useDraftSkips() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const skip = useCallback((id: string) => setIds((cur) => (cur.includes(id) ? cur : [id, ...cur])), []);
+  const skip = useCallback((list: string[]) => setIds((cur) => [...list.filter((id) => !cur.includes(id)), ...cur]), []);
   /** 見送った物件を、すべてドラフトに戻す */
   const restoreAll = useCallback((list: string[]) => setIds((cur) => cur.filter((id) => !list.includes(id))), []);
 

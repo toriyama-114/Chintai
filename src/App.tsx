@@ -14,6 +14,7 @@ import {
   annotate,
   chips,
   cleared,
+  floorLabel,
   fromParams,
   hasConditionParams,
   man,
@@ -35,7 +36,7 @@ import { createCondSync } from './lib/cond-sync';
 import { useFavorites } from './lib/favorites';
 import { useNearbyCollector } from './lib/nearby-collect';
 import { useSavedConds } from './lib/saved';
-import { DRAFT_DAYS, findDrafts, useDraftSkips } from './lib/drafts';
+import { DRAFT_DAYS, draftRoomIds, findDrafts, useDraftSkips } from './lib/drafts';
 
 type View = 'search' | 'fav' | 'draft' | 'map' | 'shared';
 
@@ -261,10 +262,12 @@ export default function App() {
   useNearbyCollector(favRooms);
   const drafts = useMemo(() => findDrafts(data.properties, favRooms, new Set(draftSkips.ids)), [data, favRooms, draftSkips.ids]);
   // 見送った物件のうち、見送っていなければいまもドラフトに出るもの（「戻す」の対象）
+  // （同じ建物・同じ間取りでまとめた 1 件を 1 件と数える）
   const skippedDrafts = useMemo(() => {
-    if (!draftSkips.ids.length) return [];
+    if (!draftSkips.ids.length) return { count: 0, ids: [] };
     const skipped = new Set(draftSkips.ids);
-    return findDrafts(data.properties, favRooms, new Set()).filter((m) => skipped.has(m.p.id)).map((m) => m.p.id);
+    const groups = findDrafts(data.properties, favRooms, new Set()).map((m) => draftRoomIds(m).filter((id) => skipped.has(id)));
+    return { count: groups.filter((ids) => ids.length).length, ids: groups.flat() };
   }, [data, favRooms, draftSkips.ids]);
   const draftById = useMemo(() => new Map(drafts.map((m) => [m.p.id, m])), [drafts]);
 
@@ -552,10 +555,10 @@ export default function App() {
               <p className="draft-rule">
                 似ている条件: 建物の種類と間取りが同じ／同じ駅（徒歩はお気に入り＋5分まで）／管理費込みの月額±10%／面積±15%／築年数±10年
               </p>
-              {skippedDrafts.length > 0 && (
+              {skippedDrafts.count > 0 && (
                 <p className="gone-note">
-                  見送った部屋が{skippedDrafts.length}件あります。
-                  <button type="button" className="link-btn" onClick={() => draftSkips.restoreAll(skippedDrafts)}>
+                  見送った部屋が{skippedDrafts.count}件あります。
+                  <button type="button" className="link-btn" onClick={() => draftSkips.restoreAll(skippedDrafts.ids)}>
                     ドラフトに戻す
                   </button>
                 </p>
@@ -709,10 +712,20 @@ export default function App() {
                                 「{match.like.name}」に似ています：{match.reasons.join('・')}
                               </span>
                             </button>
-                            <button type="button" className="btn ghost small" onClick={() => draftSkips.skip(h.p.id)}>
-                              見送る
+                            <button type="button" className="btn ghost small" onClick={() => draftSkips.skip(draftRoomIds(match))}>
+                              {match.others.length ? 'まとめて見送る' : '見送る'}
                             </button>
                           </div>
+                          {match.others.length > 0 && (
+                            <div className="draft-others">
+                              <span>同じ建物・同じ間取りの新着がほかに{match.others.length}室</span>
+                              {[...match.others].sort((a, b) => (a.floor ?? 0) - (b.floor ?? 0) || a.rent - b.rent).map((q) => (
+                                <button type="button" className="draft-other" key={q.id} onClick={() => open({ t: 'room', id: q.id })}>
+                                  {floorLabel(q)} {q.area}㎡ {man(q.rent + q.fee)}万円
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

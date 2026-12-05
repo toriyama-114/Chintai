@@ -2292,6 +2292,30 @@ h4 {
   flex: none;
 }
 
+.draft-others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 10px;
+  background: #faf7f1;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.draft-others > span {
+  flex-basis: 100%;
+}
+
+.draft-other {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--ink);
+}
+
 /* ---- 条件の履歴 ---- */
 
 /* ---- 保存した条件 ---- */
