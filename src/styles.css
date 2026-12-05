@@ -894,7 +894,7 @@ main {
   --check-ink: #8f4d06;
   --check-weak: var(--b-weak);
   min-width: 0;
-  padding: 16px;
+  padding: 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
@@ -930,7 +930,7 @@ main {
 
 .review-lead {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--sub);
 }
 
@@ -963,25 +963,21 @@ main {
   color: var(--brand-ink);
 }
 
-/* 内訳。押すとその区分だけに絞り込む。 */
+/* 内訳。一覧の見出しの右に並べ、押すとその区分だけに絞り込む。 */
 .review-summary {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-top: 12px;
+  display: flex;
+  gap: 4px;
 }
 
 .review-count {
-  display: grid;
-  grid-template-columns: auto 1fr;
+  display: inline-flex;
   align-items: center;
-  gap: 4px 6px;
-  min-width: 0;
-  padding: 8px 10px;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 9px 0 5px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 999px;
   background: var(--surface);
-  text-align: left;
 }
 
 .review-count .review-mark {
@@ -990,35 +986,9 @@ main {
   font-size: 11px;
 }
 
-.review-count-label {
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
 .review-count b {
-  grid-column: 1 / -1;
-  font-size: 20px;
-  line-height: 1.1;
-}
-
-.review-count b small {
-  margin-left: 2px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--sub);
-}
-
-.review-count.tone-warn .review-count-label {
-  color: var(--warn-ink);
-}
-
-.review-count.tone-check .review-count-label {
-  color: var(--check-ink);
-}
-
-.review-count.tone-info .review-count-label {
-  color: var(--brand-ink);
+  font-size: 14px;
+  line-height: 1;
 }
 
 .review-count.tone-warn[aria-pressed='true'] {
@@ -1037,7 +1007,7 @@ main {
 }
 
 .review-count:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
 }
 
@@ -1176,6 +1146,10 @@ main {
 
 .review-cta small {
   text-align: center;
+}
+
+.review-list-head + .review-list:not([hidden]) {
+  margin-top: 4px;
 }
 
 .review-cta small,
@@ -1322,24 +1296,41 @@ main {
   color: var(--sub);
 }
 
-.review-concerns-lead {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--sub);
-}
-
 .review-concerns ul {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   margin: 10px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .review-concerns li {
-  padding: 10px 12px;
   border-radius: 10px;
   background: var(--surface);
+}
+
+/* 見出しと根拠までが見えていて、押すと確かめ方が開く。 */
+.review-concerns summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.review-concerns summary::-webkit-details-marker {
+  display: none;
+}
+
+.review-concerns summary .icon {
+  margin-top: 3px;
+  color: var(--mute);
+  transition: transform 0.15s;
+}
+
+.review-concerns details[open] summary .icon {
+  transform: rotate(180deg);
 }
 
 .review-concern-title {
@@ -1361,13 +1352,13 @@ main {
 }
 
 .review-concern-basis {
-  margin-top: 4px;
+  grid-column: 1 / -1;
   font-size: 13px;
   color: var(--sub);
 }
 
 .review-concern-ask {
-  margin-top: 8px;
+  margin: 0 12px 12px;
   padding: 8px 10px;
   border-radius: 8px;
   background: #faf7f1;
@@ -1387,8 +1378,10 @@ main {
   justify-content: space-between;
   gap: 8px;
   margin-top: 12px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
+}
+
+.review-concerns + .review-list-head {
+  margin-top: 8px;
 }
 
 .review-toggle {
@@ -1400,18 +1393,28 @@ main {
   font-size: 14px;
   font-weight: 700;
   text-align: left;
+  white-space: nowrap;
 }
 
 .review-group {
-  margin: 10px 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  margin: 10px 0 4px;
   font-size: 12px;
   font-weight: 700;
   color: var(--sub);
   letter-spacing: 0.04em;
 }
 
+.review-group .link-btn {
+  min-height: 28px;
+  letter-spacing: 0;
+}
+
 .review-list > section:first-child .review-group {
-  margin-top: 2px;
+  margin-top: 0;
 }
 
 .review-items {
@@ -1421,7 +1424,7 @@ main {
 }
 
 .review-item {
-  padding: 0 12px 10px;
+  padding: 0 10px;
   overflow-wrap: anywhere;
 }
 
@@ -1433,19 +1436,20 @@ main {
   background: #fff8f6;
 }
 
+/* 閉じているあいだは、印・題・点数の1行だけにする。 */
 .review-item-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   min-height: 44px;
-  padding: 8px 0 2px;
+  padding: 6px 0;
   text-align: left;
 }
 
 .review-item-title {
   flex: 1;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.35;
 }
@@ -1460,73 +1464,53 @@ main {
 }
 
 .review-item-comment {
-  margin-left: 30px;
   font-size: 14px;
 }
 
-.review-item:not(.open) .review-item-comment {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-/* 5段階の点数。色に加えて数字でも読めるようにする。 */
+/* 5段階の点数。色に加えて数字でも読めるようにする。推定の点数は枠を破線にする。 */
 .review-score {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 4px 30px;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  flex: none;
+  min-width: 36px;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #f1ece4;
   color: var(--sub);
+  line-height: 1;
 }
 
 .review-score b {
   font-size: 15px;
-  line-height: 1;
-  color: var(--ink);
 }
 
-.review-score b small {
+.review-score small {
   font-size: 11px;
-  font-weight: 500;
+}
+
+.review-score.high {
+  background: var(--brand-weak);
+  color: var(--brand-ink);
+}
+
+.review-score.low {
+  background: var(--warn-weak);
+  color: var(--warn-ink);
+}
+
+.review-score.estimated {
+  border: 1px dashed currentColor;
+}
+
+.review-score-note {
+  margin-top: 4px;
+  font-size: 12px;
   color: var(--sub);
 }
 
-.review-meter {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.review-meter i {
-  width: 16px;
-  height: 6px;
-  border-radius: 3px;
-  background: #e9e3d9;
-}
-
-.review-score.high .review-meter .on {
-  background: var(--brand);
-}
-
-.review-score.mid .review-meter .on {
-  background: #a39a8c;
-}
-
-.review-score.low .review-meter .on {
-  background: var(--warn-ink);
-}
-
-.review-estimated {
-  padding: 0 6px;
-  border: 1px dashed #cfc8bd;
-  border-radius: 4px;
-  font-size: 11px;
-}
-
-.review-list.working .review-item-comment,
+.review-list.working .review-item-body,
 .review-list.working .review-score {
   opacity: 0.45;
 }
@@ -1556,7 +1540,7 @@ main {
 }
 
 .review-item-body {
-  margin: 4px 0 2px 30px;
+  margin: 0 0 12px 28px;
   font-size: 13px;
 }
 
@@ -1635,13 +1619,8 @@ main {
   border-top: 1px solid var(--line);
 }
 
-.review-again {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 .review-foot .btn {
+  justify-self: start;
   min-height: 38px;
   padding: 0 12px;
   font-size: 13px;
@@ -2129,6 +2108,82 @@ h4 {
   color: var(--ink);
 }
 
+.detail h4 small {
+  margin-left: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+.detail h5 {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+/* 題のすぐ下に並べる、部屋の基本の4つ。 */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.facts div {
+  min-width: 0;
+  padding: 7px 4px 8px;
+  text-align: center;
+}
+
+.facts div + div {
+  border-left: 1px solid var(--line);
+}
+
+.facts dt {
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.facts dd {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.access-list {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.address {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.commutes {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e9e3d9;
+}
+
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.more-btn {
+  min-height: 28px;
+}
+
 .detail-plan {
   position: relative;
   padding: 8px 12px;
@@ -2160,9 +2215,18 @@ h4 {
 }
 
 .equipment {
-  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
   font-size: 12px;
   color: var(--sub);
+}
+
+.equipment summary {
+  min-height: 36px;
+  padding-top: 8px;
+  color: var(--brand-ink);
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .scope-note {
@@ -2500,29 +2564,74 @@ h4 {
   font-size: 14px;
 }
 
+.commute-over {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fbe9d2;
+  color: #a2530a;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .commute-bar-head b {
   font-size: 17px;
 }
 
+/* 周辺の施設。種類ごとに1行で、押すと近い順の一覧が開く。 */
 .nearby-group + .nearby-group {
-  margin-top: 12px;
+  border-top: 1px solid #e9e3d9;
 }
 
-.nearby-head {
+.nearby-group summary,
+.nearby-group.none {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
+  min-height: 40px;
+  font-size: 13px;
+  list-style: none;
+}
+
+.nearby-group summary {
+  cursor: pointer;
+}
+
+.nearby-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.nearby-group b {
+  flex: none;
   font-size: 14px;
 }
 
-.nearby-head span {
+.nearby-nearest {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nearby-count,
+.nearby-group.none span {
+  flex: none;
   font-size: 12px;
   color: var(--sub);
 }
 
+.nearby-group summary .icon {
+  color: var(--mute);
+  transition: transform 0.15s;
+}
+
+.nearby-group[open] summary .icon {
+  transform: rotate(180deg);
+}
+
 .nearby-list {
-  margin: 4px 0 0;
+  margin: 0 0 8px;
   padding: 0;
   list-style: none;
   font-size: 13px;
@@ -2562,9 +2671,9 @@ h4 {
 .map-route {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  margin-top: 6px;
-  font-size: 13px;
+  margin-left: 8px;
+  padding: 4px 0;
+  font-size: 12.5px;
   color: var(--brand-ink);
 }
 
@@ -2671,10 +2780,6 @@ h4 {
   color: var(--ink);
 }
 
-.cost + .hint {
-  margin-top: 6px;
-}
-
 .feature-group {
   display: grid;
   grid-template-columns: 96px 1fr;
@@ -2696,10 +2801,6 @@ h4 {
   padding: 2px 8px;
   font-size: 12px;
   color: var(--ink);
-}
-
-.detail .data-note {
-  margin-top: 0;
 }
 
 .detail-actions {

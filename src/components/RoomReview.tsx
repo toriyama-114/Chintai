@@ -13,16 +13,13 @@ import { Icon } from './Icon';
 
 type Topic = ReviewTopic | SavedTopic;
 
-/** 5段階の点数。推定の点数と、採点できなかった項目は、数字の横に言葉で示す。 */
-function Score({ score, estimated }: { score: number | null; estimated: boolean }) {
+/** 見出しの行に出す点数。推定の点数は枠を破線にし、採点できなかった項目は「—」にする（言葉での説明は、開いた中に出す）。 */
+function ScoreBadge({ score, estimated }: { score: number | null; estimated: boolean }) {
   const level = score === null ? 'none' : score >= 4 ? 'high' : score === 3 ? 'mid' : 'low';
-  return <p className={`review-score ${level}`}>
-    <span className="review-meter" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <i key={n} className={score !== null && n <= score ? 'on' : undefined} />)}</span>
-    {score === null ? <span>採点なし（判断材料がありません）</span> : <>
-      <b>{score}<small> / 5</small></b>
-      {estimated && <span className="review-estimated">推定</span>}
-    </>}
-  </p>;
+  return <span className={`review-score ${level}${estimated ? ' estimated' : ''}`}>
+    {score === null ? <><span aria-hidden="true">—</span><span className="sr-only">採点なし</span></>
+      : <><b>{score}</b><small>/5</small>{estimated && <span className="sr-only">（推定）</span>}</>}
+  </span>;
 }
 
 const markOf = (tone: ReviewTone) => REVIEW_TONES.find((t) => t.tone === tone)!.mark;
@@ -42,21 +39,23 @@ function TopicItem({ topic, open, onToggle, p, market, onOpen }: {
     <button type="button" className="review-item-head" aria-expanded={open} aria-controls={body} onClick={onToggle}>
       <span className={`review-mark tone-${tone}`} aria-hidden="true">{markOf(tone)}</span>
       <span className="review-item-title">{topic.title}<span className="sr-only">（{topic.finding}）</span></span>
+      {saved && topic.score !== undefined && <ScoreBadge score={topic.score} estimated={Boolean(topic.estimated)} />}
       <Icon name="down" size={16} />
     </button>
-    {/* 閉じているあいだは2行までの要約として見せ、文のどこを押しても開けるようにする。 */}
-    {saved && topic.score !== undefined && <Score score={topic.score} estimated={Boolean(topic.estimated)} />}
-    <p className="review-item-comment" onClick={open ? undefined : onToggle}>{saved ? topic.aiComment : topic.comment}</p>
     <div id={body} className="review-item-body" hidden={!open}>
-      <h6>{saved ? '評価時の根拠' : '根拠'}<span className="review-finding">{topic.finding}</span></h6>
+      <p className="review-item-comment">{saved ? topic.aiComment : topic.comment}</p>
+      {saved && topic.score === null && <p className="review-score-note">判断材料がなく、採点していません。</p>}
+      {saved && topic.score != null && topic.estimated && <p className="review-score-note">点数は、構造や築年などの一般的な傾向から補った推定です。</p>}
+      <h6>根拠<span className="review-finding">{topic.finding}</span></h6>
       <ul>{topic.evidence.map((line, i) => <li key={i}>{line}</li>)}</ul>
-      <div className="review-check">
+      {/* AIのコメントは確かめることまで書くので、定型の「確認したいこと」は自動チェックのときだけ出す。 */}
+      {!saved && <div className="review-check">
         <h6><Icon name="check" size={14} /> 確認したいこと</h6>
         <p>{topic.check}</p>
-      </div>
+      </div>}
       {topic.id === 'market' && <>
         <h6>比べ方</h6>
-        <p>同じ市区町村・最寄り駅・建物種別・間取り・バス利用の有無で、面積±10%、築年数±10年、駅までの所要時間±5分の募集と比較します。</p>
+        <p>市区町村・最寄り駅・建物種別・間取り・バス利用が同じで、面積±10%、築年数±10年、駅まで±5分の募集。</p>
         {market.kind === 'compared' && <>
           <h6>いま募集中の近い条件の部屋</h6>
           {market.examples.map((q) => <button type="button" className="review-example" key={q.id} onClick={() => onOpen(q.id)}>
@@ -205,7 +204,7 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   const working = busy || submitting;
   const problem = error || runError || status?.error;
   const canRun = Boolean(status?.enabled) && !error;
-  const savedTime = saved && new Date(saved.savedAt).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
+  const savedTime = saved && new Date(saved.savedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const justSaved = saved && startedFrom.current !== undefined && saved.savedAt !== startedFrom.current;
 
   const shown: Topic[] = saved?.topics ?? topics;
@@ -217,8 +216,15 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   const active = counts.find((c) => c.tone === filter && c.count > 0) ?? null;
   const visible = active ? shown.filter((t) => reviewTone(t.finding) === active.tone) : shown;
   const panelOpen = listOpen ?? (Boolean(saved) || working);
-  const expanded = openIds ?? new Set(shown.filter((t) => reviewTone(t.finding) === 'warn').map((t) => t.id));
+  // 見出しだけの一覧にして、はじめは「注意」と点数の低い項目（2以下）だけ開いておく。
+  const expanded = openIds ?? new Set(shown.filter((t) => reviewTone(t.finding) === 'warn'
+    || ('aiComment' in t && typeof t.score === 'number' && t.score <= 2)).map((t) => t.id));
+  // 以前の形式の評価にだけ出す案内。
+  const lead = !status && !error ? '保存した評価を確認中…'
+    : !saved ? '' : unscored ? '点数のない以前の形式です。再評価すると点数が付きます。'
+    : !concerns ? '再評価すると、貸主・仲介会社が強調しない点もチェックします。' : '';
   const allOpen = visible.every((t) => expanded.has(t.id));
+  const groups = REVIEW_GROUPS.map((group) => ({ group, items: visible.filter((t) => group.ids.includes(t.id)) })).filter((g) => g.items.length > 0);
 
   function toggle(ids: string[], open: boolean) {
     const next = new Set(expanded);
@@ -237,45 +243,31 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
           value={keyText} onChange={(e) => setKeyText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && state.status !== 'loading') void start(); }} />
       </>}
-    <small>キーはOpenAIへの送信にだけ使い、この端末にもサーバーにも保存しません。ページを閉じるか再読み込みすると消えます。</small>
+    <small>キーは保存しません。ページを閉じると消えます。</small>
   </div>;
 
   return <section className="room-review" aria-labelledby={heading}>
     <header className="review-head">
-      <h4 id={heading}><Icon name="spark" size={18} /> この部屋のAI評価</h4>
-      {saved && <span className="review-badge"><Icon name="check" size={13} /> AI評価済み</span>}
+      <h4 id={heading}><Icon name="spark" size={18} /> AI評価</h4>
+      {saved && <span className="review-badge"><Icon name="check" size={13} /> {savedTime} 評価</span>}
     </header>
-    <p className="review-lead">{!status && !error ? '保存した評価を確認中…'
-      : saved ? `${savedTime} にAIが評価しました。${unscored ? '点数のない以前の形式です。再評価すると、項目ごとに点数が付きます。'
-        : !concerns ? '再評価すると、貸主や仲介会社が強調しない点もチェックします。' : ''}`
-      : `掲載情報から${topics.length}項目を自動でチェックしました。${status?.enabled ? 'AIに頼むと、項目ごとに5段階の点数とコメントが付き、貸主や仲介会社が強調しない点もチェックします。' : ''}`}</p>
-
-    <div className="review-summary" role="group" aria-label="結果の内訳（押すと絞り込み）">
-      {counts.map((c) => <button type="button" key={c.tone} className={`review-count tone-${c.tone}`} disabled={!c.count}
-        aria-pressed={active?.tone === c.tone} onClick={() => { setFilter(active?.tone === c.tone ? null : c.tone); setListOpen(true); }}>
-        <span className={`review-mark tone-${c.tone}`} aria-hidden="true">{c.mark}</span>
-        <span className="review-count-label">{c.label}</span>
-        <b>{c.count}<small>項目</small></b>
-      </button>)}
-    </div>
+    {lead && <p className="review-lead">{lead}</p>}
 
     {canRun && !saved && !working && <div className="review-cta">
       {keyField}
       <button type="button" className="btn primary" onClick={start} disabled={state.status === 'loading' || needKey}>
         <Icon name="spark" size={18} /> 10項目をAIで評価する
       </button>
-      <small>{state.status === 'loading' ? '募集元の詳細情報を読み込み中…'
-        : direct ? 'このブラウザから、掲載情報と通勤時間・家賃の上限をOpenAIに1回送ります。周辺施設は、住所から地図データで調べます。数十秒かかることがあります。'
-        : '掲載情報と通勤時間・家賃の上限をOpenAIに1回送ります。周辺施設は、住所から地図データで調べます。数十秒かかることがあります。'}</small>
+      <small>{state.status === 'loading' ? '募集元の詳細を読み込み中…' : '掲載情報・通勤時間・家賃の上限をOpenAIに送ります（数十秒）'}</small>
     </div>}
     <div role="status" className={working ? 'review-status working' : 'review-status'}>
       {working ? <>
         <span className="review-progress" />
-        <b>AIが10項目を評価しています…</b>
-        <span>数十秒かかることがあります。{direct ? '終わるまで、この画面を開いたままにしてください。' : 'この画面を閉じても処理は続きます。'}</span>
-      </> : justSaved && !problem ? <><Icon name="check" size={16} /> 評価が完了し、保存しました。</> : null}
+        <b>AIが評価しています…</b>
+        <span>数十秒かかります。{direct ? 'この画面を開いたままにしてください。' : '画面を閉じても続きます。'}</span>
+      </> : justSaved && !problem ? <><Icon name="check" size={16} /> 評価を保存しました</> : null}
     </div>
-    {status && !status.enabled && <p className="review-note">新しい評価を生成するには、鍵付きリンクを開いた端末か、APIキーを設定したPCのローカル版で開いてください。</p>}
+    {status && !status.enabled && <p className="review-note">AI評価を実行できるのは、鍵付きリンクを開いた端末と、APIキーを設定したPCのローカル版です。</p>}
     {problem && <div className="review-error" role="alert">
       <p>{problem} {saved && !unsaved && '前回の評価は保存されています。'}</p>
       {error ? <button type="button" className="link-btn" onClick={() => setRefresh((n) => n + 1)}>保存状況を再読み込み</button>
@@ -283,31 +275,41 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
     </div>}
 
     {concerns && <section className="review-concerns" aria-labelledby={concernsHeading}>
-      <h5 id={concernsHeading}><Icon name="search" size={16} /> 貸主・仲介会社が強調しない点{concerns.length > 0 && <span className="review-concerns-count">{concerns.length}件</span>}</h5>
-      {concerns.length > 0 ? <>
-        <p className="review-concerns-lead">掲載情報から、借りる側が自分で確かめたほうがよい点をAIが拾いました。問題があると決まったわけではありません。</p>
-        <ul>{concerns.map((item, i) => <li key={i}>
-          <p className="review-concern-title"><span className="review-concern-kind">{item.kind}</span>{item.title}</p>
-          <p className="review-concern-basis">{item.basis}</p>
-          <p className="review-concern-ask"><b>確かめ方</b>{item.ask}</p>
-        </li>)}</ul>
-      </> : <p className="review-concerns-lead">掲載情報からは、とくに見つかりませんでした。掲載されていないことまでは分からないので、内見では10項目の「確認したいこと」も確かめてください。</p>}
+      <h5 id={concernsHeading}><Icon name="search" size={16} /> 貸主・仲介会社が強調しない点<span className="review-concerns-count">{concerns.length > 0 ? `${concerns.length}件` : 'なし'}</span></h5>
+      {/* 見出しと根拠までを見せ、押すと確かめ方が開く。 */}
+      {concerns.length > 0 && <ul>{concerns.map((item, i) => <li key={i}><details>
+        <summary>
+          <span className="review-concern-title"><span className="review-concern-kind">{item.kind}</span>{item.title}</span>
+          <Icon name="down" size={16} />
+          <span className="review-concern-basis">{item.basis}</span>
+        </summary>
+        <p className="review-concern-ask"><b>確かめ方</b>{item.ask}</p>
+      </details></li>)}</ul>}
     </section>}
 
     <div className="review-list-head">
       <button type="button" className="review-toggle" aria-expanded={panelOpen} aria-controls={panel} onClick={() => setListOpen(!panelOpen)}>
         <Icon name={panelOpen ? 'down' : 'right'} size={16} />
-        {active ? `「${active.label}」の${visible.length}項目` : saved ? `${shown.length}項目のAIコメント` : `${shown.length}項目の自動チェック`}
+        {saved ? `${shown.length}項目の評価` : '自動チェック'}
       </button>
-      {panelOpen && <button type="button" className="link-btn" onClick={() => toggle(visible.map((t) => t.id), !allOpen)}>
-        {allOpen ? 'すべて閉じる' : 'すべて開く'}
-      </button>}
+      <div className="review-summary" role="group" aria-label="結果の内訳（押すと絞り込み）">
+        {counts.map((c) => <button type="button" key={c.tone} className={`review-count tone-${c.tone}`} disabled={!c.count}
+          aria-pressed={active?.tone === c.tone} onClick={() => { setFilter(active?.tone === c.tone ? null : c.tone); setListOpen(true); }}>
+          <span className={`review-mark tone-${c.tone}`} aria-hidden="true">{c.mark}</span>
+          <span className="sr-only">{c.label}</span>
+          <b>{c.count}</b>
+        </button>)}
+      </div>
     </div>
     <div id={panel} hidden={!panelOpen} className={`review-list${working ? ' working' : ''}${justSaved ? ' fresh' : ''}`}>
-      {REVIEW_GROUPS.map((group) => {
-        const items = visible.filter((t) => group.ids.includes(t.id));
-        return items.length > 0 && <section key={group.title}>
-          <h5 className="review-group">{group.title}</h5>
+      {groups.map(({ group, items }, n) => {
+        return <section key={group.title}>
+          <h5 className="review-group">
+            {active ? `${group.title}（${active.label}のみ）` : group.title}
+            {n === 0 && <button type="button" className="link-btn" onClick={() => toggle(visible.map((t) => t.id), !allOpen)}>
+              {allOpen ? 'すべて閉じる' : 'すべて開く'}
+            </button>}
+          </h5>
           <ul className="review-items">
             {items.map((t) => <TopicItem key={t.id} topic={t} open={expanded.has(t.id)} onToggle={() => toggle([t.id], !expanded.has(t.id))}
               p={p} market={market} onOpen={onOpen} />)}
@@ -320,19 +322,15 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
     </div>
 
     {saved && <footer className="review-foot">
-      <small>点数とコメントは、AIが掲載情報から付けたものです。「推定」は、構造や築年などの一般的な傾向から補った点数です。契約の前に、募集元の最新の条件を確認してください。</small>
-      {saved.map && <small>周辺施設は「{saved.map.place}」の中心から検索しました。地図データ © OpenStreetMap contributors／住所検索は国土地理院。</small>}
       {saved.facts && <details className="review-facts">
         <summary>AIに渡した情報を見る{saved.model && `（${saved.model}）`}</summary>
         <ul>{saved.facts.map((line, i) => <li key={i}>{line}</li>)}</ul>
       </details>}
+      {saved.map && <small>周辺施設は「{saved.map.place}」の中心から検索。地図データ © OpenStreetMap contributors／住所検索は国土地理院</small>}
       {canRun && !working && keyField}
-      {canRun && <div className="review-again">
-        <button type="button" className="btn ghost small" onClick={start} disabled={working || state.status === 'loading' || needKey}>
-          <Icon name="refresh" size={16} /> {working ? '評価中…' : '再評価する'}
-        </button>
-        <small>{direct ? 'このブラウザから、OpenAIをもう1回呼び出します。' : 'OpenAIをもう1回呼び出します。'}</small>
-      </div>}
+      {canRun && <button type="button" className="btn ghost small" onClick={start} disabled={working || state.status === 'loading' || needKey}>
+        <Icon name="refresh" size={16} /> {working ? '評価中…' : '再評価する'}
+      </button>}
     </footer>}
   </section>;
 }
