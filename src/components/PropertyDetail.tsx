@@ -44,6 +44,12 @@ export function placeMapUrl(address: string): string {
   return `https://www.google.com/maps/search/?${q}`;
 }
 
+/** 物件の所在地にピンを立てた Googleマップを、詳細画面に埋め込む URL（API キー不要の埋め込み）。 */
+export function placeEmbedUrl(address: string): string {
+  const q = new URLSearchParams({ q: address, z: '16', hl: 'ja', output: 'embed' });
+  return `https://maps.google.com/maps?${q}`;
+}
+
 function listedLabel(p: Property): string | null {
   if (p.daysAgo === null) return null;
   return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
@@ -174,6 +180,22 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, 
           <p className="hint">駅徒歩＋乗車・乗り換え時間の概算です。正確な時間はGoogleマップで、到着時刻を指定して確かめてください。</p>
         </section>
 
+        {fav && p.address && (
+          <section className="box room-map">
+            <h4>地図</h4>
+            <iframe
+              title={`${p.name}の地図`}
+              src={placeEmbedUrl(p.address)}
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+            <a className="map-route" href={placeMapUrl(p.address)} target="_blank" rel="noopener noreferrer">
+              Googleマップで開く
+              <Icon name="right" size={14} />
+            </a>
+          </section>
+        )}
+
         {nearby && p.address && <NearbyPlaces roomId={p.id} address={p.address} />}
 
         <section>
@@ -199,15 +221,7 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, 
               {structure && `（${structure}）`}
             </dd>
             <dt>所在地</dt>
-            <dd>
-              {p.address}
-              {fav && p.address && (
-                <a className="map-route" href={placeMapUrl(p.address)} target="_blank" rel="noopener noreferrer">
-                  Googleマップで見る
-                  <Icon name="right" size={14} />
-                </a>
-              )}
-            </dd>
+            <dd>{p.address}</dd>
             <dt>交通</dt>
             <dd>
               {p.access.map((a) => (

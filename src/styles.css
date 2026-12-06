@@ -2701,6 +2701,21 @@ h4 {
   color: var(--brand-ink);
 }
 
+/* お気に入りの部屋の詳細に埋め込む地図 */
+.room-map iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 320px;
+  border: 0;
+  border-radius: 10px;
+  background: #e9e3d9;
+}
+
+.room-map .map-route {
+  margin: 6px 0 0;
+}
+
 .bar {
   height: 8px;
   margin-top: 6px;
