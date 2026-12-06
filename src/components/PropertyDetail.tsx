@@ -38,6 +38,12 @@ export function transitRouteUrl(address: string, station: string): string {
   return `https://www.google.com/maps/dir/?${q}`;
 }
 
+/** 物件の所在地を、Googleマップで開く URL。 */
+export function placeMapUrl(address: string): string {
+  const q = new URLSearchParams({ api: '1', query: address });
+  return `https://www.google.com/maps/search/?${q}`;
+}
+
 function listedLabel(p: Property): string | null {
   if (p.daysAgo === null) return null;
   return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
@@ -193,7 +199,15 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, 
               {structure && `（${structure}）`}
             </dd>
             <dt>所在地</dt>
-            <dd>{p.address}</dd>
+            <dd>
+              {p.address}
+              {fav && p.address && (
+                <a className="map-route" href={placeMapUrl(p.address)} target="_blank" rel="noopener noreferrer">
+                  Googleマップで見る
+                  <Icon name="right" size={14} />
+                </a>
+              )}
+            </dd>
             <dt>交通</dt>
             <dd>
               {p.access.map((a) => (
