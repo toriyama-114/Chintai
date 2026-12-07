@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { STATION_COORDS } from '../data/station-coords';
 import { ALL_STATIONS } from '../data/stations';
+import { dataset } from '../data/dataset';
 import { routeBetween, travelTimesFrom, type RouteLeg } from '../data/transit';
-import { OFFICE, OFFICE_STATIONS, officeCommute } from './office';
+import { annotate, DEFAULTS, sortHits } from './conditions';
+import { OFFICE, OFFICE_STATIONS, officeCommute, officeMinutes } from './office';
 
 const legMinutes = (legs: RouteLeg[]) => legs.reduce((sum, leg) => sum + leg.minutes, 0);
 
@@ -102,6 +104,36 @@ describe('会社までの通勤（officeCommute）', () => {
     const commute = officeCommute({ access: [{ line: '都営浅草線', station: '宝町', walk: 2 }] })!;
     expect(commute.route.legs).toEqual([]);
     expect(commute.minutes).toBe(2 + 5);
+  });
+});
+
+describe('会社までの合計（officeMinutes）', () => {
+  it('行きと帰りで同じ分数になる（小数の足し方で 1 分ずれない）', () => {
+    for (const from of ALL_STATIONS) {
+      for (const office of OFFICE_STATIONS) {
+        expect(travelTimesFrom(office.station, office.lines).get(from), `${from}→${office.station}`).toBe(
+          routeBetween(from, office.station, office.lines)?.minutes,
+        );
+      }
+    }
+  });
+
+  it('詳細画面の経路（officeCommute）と同じ分数で、分からなければ null', () => {
+    const rooms = [
+      { access: [{ line: '東京メトロ日比谷線', station: '入谷', walk: 8 }] },
+      { access: [{ line: '東京メトロ東西線', station: '葛西', walk: 12 }, { line: '東京メトロ日比谷線', station: '入谷', walk: 20 }] },
+      { access: [{ line: 'JR中央線', station: '阿佐ヶ谷', walk: 5 }] },
+      { access: [{ line: '都営浅草線', station: '宝町', walk: 2 }] },
+      { access: [{ line: 'どこかの線', station: 'どこにもない', walk: 5 }] },
+    ];
+    for (const room of rooms) expect(officeMinutes(room)).toBe(officeCommute(room)?.minutes ?? null);
+  });
+
+  it('「会社まで近い順」は会社までの合計が短い順で、分からない物件は最後', () => {
+    const room = (id: string, station: string, walk: number) =>
+      annotate({ ...dataset().properties[0], id, access: [{ line: '', station, walk }] }, DEFAULTS);
+    const sorted = sortHits([room('far', '葛西', 15), room('unknown', 'どこにもない', 1), room('near', '入谷', 3)], 'office');
+    expect(sorted.map((h) => h.p.id)).toEqual(['near', 'far', 'unknown']);
   });
 });
 

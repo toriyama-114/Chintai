@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FEATURE_LABEL, type Access, type Property } from '../data/properties';
 import { lineByName } from '../data/stations';
 import { accessLabel, ageLabel, depositLabel, floorLabel, man, yen, type Conditions, type Hit } from '../lib/conditions';
+import { officeMinutes } from '../lib/office';
 import { FloorPlan } from './FloorPlan';
 import { Icon } from './Icon';
 
@@ -40,11 +41,22 @@ export function PlanImage({ p, compact = false }: { p: Property; compact?: boole
   );
 }
 
-export function CommuteBadges({ hit, c }: { hit: Hit; c: Conditions }) {
-  if (hit.a === null && hit.b === null) return null;
+/**
+ * カードの通勤時間。ふたりの通勤先（設定したとき）と、office を渡したときは会社まで（八丁堀。lib/office.ts）。
+ * 会社までは「家→駅の徒歩＋乗車・乗り換え＋駅→会社の徒歩」の概算で、詳細画面の経路と同じ分数。
+ */
+export function CommuteBadges({ hit, c, office = false }: { hit: Hit; c: Conditions; office?: boolean }) {
+  const toOffice = office ? officeMinutes(hit.p) : null;
+  if (hit.a === null && hit.b === null && !office) return null;
   const fmt = (m: number) => (Number.isFinite(m) ? `${m}分` : '不明');
   return (
     <p className="commute">
+      {office && (
+        <span className="who office">
+          <Icon name="train" size={13} />
+          {toOffice === null ? '会社まで 不明' : `会社まで約${toOffice}分`}
+        </span>
+      )}
       {hit.a !== null && c.commuteA && (
         <span className="who a">
           <b>A</b>
@@ -66,11 +78,13 @@ interface Props {
   c: Conditions;
   href: string;
   fav: boolean;
+  /** 会社までの通勤時間を出すか（お気に入りの一覧と、会社まで近い順に並べたとき） */
+  office?: boolean;
   onFav: () => void;
   onOpen: () => void;
 }
 
-export function PropertyCard({ hit, c, href, fav, onFav, onOpen }: Props) {
+export function PropertyCard({ hit, c, href, fav, office = false, onFav, onOpen }: Props) {
   const p = hit.p;
 
   return (
@@ -108,7 +122,7 @@ export function PropertyCard({ hit, c, href, fav, onFav, onOpen }: Props) {
           <p className="access">
             <AccessLine a={p.access[0]} />
           </p>
-          <CommuteBadges hit={hit} c={c} />
+          <CommuteBadges hit={hit} c={c} office={office} />
           <ul className="tags">
             {p.twoOk === true && <li className="two">二人入居可</li>}
             {p.twoOk === false && <li className="no">二人入居不可</li>}

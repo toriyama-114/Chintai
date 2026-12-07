@@ -4,7 +4,7 @@
 // 会社の位置は国土地理院の住所検索で求めた値を定数で持つ（外部サービスには問い合わせない）。
 import type { Access, Property } from '../data/properties';
 import { canonicalStation } from '../data/stations';
-import { routeBetween, type Route } from '../data/transit';
+import { routeBetween, travelTimesFrom, type Route } from '../data/transit';
 
 export const OFFICE = { label: '会社', place: '八丁堀2丁目', lat: 35.676205, lng: 139.77565 };
 
@@ -40,6 +40,31 @@ export interface OfficeCommute {
   office: OfficeStation;
   /** 家→駅、乗車・乗り換え、駅→会社の合計（分） */
   minutes: number;
+}
+
+/** 駅（路線網での駅名）から会社までの分（乗車・乗り換え＋降りた駅から会社までの徒歩）。つながらなければ null。 */
+function stationToOffice(home: string): number | null {
+  // 会社の近くの駅の側から全駅への時間を、駅ごとに 1 回だけ求めて使い回す（路線網は行きと帰りで同じ時間）
+  let best: number | null = null;
+  for (const office of OFFICE_STATIONS) {
+    const ride = travelTimesFrom(office.station, office.lines).get(home);
+    if (ride !== undefined && (best === null || ride + office.walk < best)) best = ride + office.walk;
+  }
+  return best;
+}
+
+/**
+ * 物件から会社までの合計（分）。officeCommute(p)?.minutes と同じ値で、経路は組み立てない。
+ * 駅ごとの結果を覚えておくので、一覧の並び替えのように多くの物件に使っても軽い。
+ */
+export function officeMinutes(p: Pick<Property, 'access'>): number | null {
+  let best: number | null = null;
+  for (const access of p.access) {
+    const home = canonicalStation(access.station);
+    const ride = home ? stationToOffice(home) : null;
+    if (ride !== null && (best === null || access.walk + ride < best)) best = access.walk + ride;
+  }
+  return best;
 }
 
 /** 物件から会社までの、いちばん短い経路。掲載の駅がどれも路線データに無ければ null。 */

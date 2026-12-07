@@ -708,6 +708,13 @@ main {
   background: var(--b);
 }
 
+/* 会社までの通勤時間（お気に入りの一覧など） */
+.who.office {
+  padding: 2px 9px 2px 7px;
+  background: var(--brand-weak);
+  color: var(--brand);
+}
+
 .tags {
   display: flex;
   flex-wrap: wrap;

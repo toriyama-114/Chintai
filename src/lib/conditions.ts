@@ -4,8 +4,9 @@ import { dataset } from '../data/dataset';
 import { COST_FEATURES, FEATURE_LABEL, type BuildingType, type Layout, type Property } from '../data/properties';
 import { canonicalStation, isStation } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
+import { officeMinutes } from './office';
 
-export type SortKey = 'rec' | 'cheap' | 'pricey' | 'wide' | 'newer' | 'near' | 'fresh' | 'commute' | 'fair';
+export type SortKey = 'rec' | 'cheap' | 'pricey' | 'wide' | 'newer' | 'near' | 'office' | 'fresh' | 'commute' | 'fair';
 export type StructGroup = 'rc' | 'steel' | 'wood';
 export type Who = 'A' | 'B';
 
@@ -109,7 +110,7 @@ export function structGroup(structure: string | null): StructGroup | 'other' | n
   return 'other';
 }
 
-const SORT_KEYS: SortKey[] = ['rec', 'cheap', 'pricey', 'wide', 'newer', 'near', 'fresh', 'commute', 'fair'];
+const SORT_KEYS: SortKey[] = ['rec', 'cheap', 'pricey', 'wide', 'newer', 'near', 'office', 'fresh', 'commute', 'fair'];
 
 export function sortOptions(c: Conditions): { id: SortKey; label: string }[] {
   const list: { id: SortKey; label: string }[] = [
@@ -119,6 +120,7 @@ export function sortOptions(c: Conditions): { id: SortKey; label: string }[] {
     { id: 'wide', label: '面積が広い順' },
     { id: 'newer', label: '築年数が新しい順' },
     { id: 'near', label: '駅から近い順' },
+    { id: 'office', label: '会社まで近い順' },
     { id: 'fresh', label: '新着順' },
   ];
   if (c.commuteA || c.commuteB) list.push({ id: 'commute', label: '通勤時間が短い順' });
@@ -246,6 +248,9 @@ export function sortHits(hits: Hit[], sort: SortKey): Hit[] {
       return by((h) => h.p.age);
     case 'near':
       return by((h) => h.p.access[0].walk);
+    case 'office':
+      // 路線データに無い駅だけの物件（会社までの時間が分からない）は最後に回す
+      return by((h) => officeMinutes(h.p) ?? 9999);
     case 'fresh':
       return by((h) => h.p.daysAgo ?? 9999);
     case 'commute':

@@ -5,6 +5,13 @@ import { LINES, THROUGH, WALK_LINKS } from './stations';
 export const TRANSFER_MIN = 5;
 const THROUGH_MIN = 1;
 
+/**
+ * 時間（小数）を分に丸める（0.5 は切り上げ）。
+ * 駅間の時間は 2.1 分などの小数を足していくので、足す順番（行きと帰り）によって 10.5 が 10.4999… になり、
+ * そのまま丸めると行きと帰りで 1 分ずれる。わずかに足してから丸めて、どちら向きでも同じ分にする。
+ */
+const minutes = (v: number) => Math.round(v + 1e-6);
+
 /** 辺の種類: 同じ路線の隣の駅へ／同じ駅での乗り換え／直通運転／駅名の違う駅への徒歩連絡 */
 type EdgeKind = 'hop' | 'transfer' | 'through' | 'walk';
 
@@ -73,9 +80,10 @@ interface Search {
 
 const searches = new Map<string, Search>();
 
-/** 指定した駅（の全路線のノード）から、全ノードへの最短時間と、どこから来たか。 */
-function search(station: string): Search {
-  const hit = searches.get(station);
+/** 指定した駅（の全路線のノード。lines を渡すとその路線のノードだけ）から、全ノードへの最短時間と、どこから来たか。 */
+function search(station: string, lines?: string[]): Search {
+  const key = lines ? `${station}|${lines.join(',')}` : station;
+  const hit = searches.get(key);
   if (hit) return hit;
 
   const n = nodeStation.length;
@@ -83,7 +91,7 @@ function search(station: string): Search {
   const prev = new Array<number>(n).fill(-1);
   const prevKind = new Array<EdgeKind | null>(n).fill(null);
   const done = new Array<boolean>(n).fill(false);
-  for (const s of byStation.get(station) ?? []) dist[s] = 0;
+  for (const s of byStation.get(station) ?? []) if (!lines || lines.includes(nodeLine[s])) dist[s] = 0;
 
   for (;;) {
     let u = -1;
@@ -107,26 +115,31 @@ function search(station: string): Search {
   }
 
   const result = { dist, prev, prevKind };
-  searches.set(station, result);
+  searches.set(key, result);
   return result;
 }
 
 const cache = new Map<string, Map<string, number>>();
 
-/** 指定した駅から全駅への所要時間（分・概算）。未知の駅なら空の Map。 */
-export function travelTimesFrom(station: string): Map<string, number> {
-  const hit = cache.get(station);
+/**
+ * 指定した駅から全駅への所要時間（分・概算）。未知の駅なら空の Map。
+ * 路線網は行きと帰りで同じ時間なので、全駅からこの駅までの時間としても使える。
+ * lines を渡すと、その路線のホームから出る（その路線で着く）経路に限る。
+ */
+export function travelTimesFrom(station: string, lines?: string[]): Map<string, number> {
+  const key = lines ? `${station}|${lines.join(',')}` : station;
+  const hit = cache.get(key);
   if (hit) return hit;
 
-  const { dist } = search(station);
+  const { dist } = search(station, lines);
   const result = new Map<string, number>();
   for (let i = 0; i < dist.length; i++) {
     if (dist[i] === Infinity) continue;
     const cur = result.get(nodeStation[i]);
     if (cur === undefined || dist[i] < cur) result.set(nodeStation[i], dist[i]);
   }
-  for (const [k, v] of result) result.set(k, Math.round(v));
-  cache.set(station, result);
+  for (const [k, v] of result) result.set(k, minutes(v));
+  cache.set(key, result);
   return result;
 }
 
@@ -166,7 +179,7 @@ export function routeBetween(from: string, to: string, toLines?: string[]): Rout
   for (let u = goal; u >= 0; u = prev[u]) path.unshift(u);
 
   const legs: RouteLeg[] = [];
-  const minutesBetween = (a: number, b: number) => Math.round(dist[b]) - Math.round(dist[a]);
+  const minutesBetween = (a: number, b: number) => minutes(dist[b]) - minutes(dist[a]);
   let rideStart = -1;
   const closeRide = (end: number) => {
     if (rideStart < 0) return;
@@ -188,5 +201,5 @@ export function routeBetween(from: string, to: string, toLines?: string[]): Rout
   }
   closeRide(path[path.length - 1]);
 
-  return { from, to, minutes: Math.round(dist[goal]), legs };
+  return { from, to, minutes: minutes(dist[goal]), legs };
 }
