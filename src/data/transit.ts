@@ -1,6 +1,6 @@
 // 駅間の所要時間（概算）と、そのときに通る経路を求める。
 // ノード =（路線, 駅）。同じ駅の別路線へは乗り換えコストをかけて移動する。待ち時間は含めない。
-import { LINES, THROUGH, WALK_LINKS } from './stations';
+import { LINES, SLOW_TRANSFERS, THROUGH, WALK_LINKS } from './stations';
 
 export const TRANSFER_MIN = 5;
 const THROUGH_MIN = 1;
@@ -55,19 +55,25 @@ for (const l of LINES) {
   if (l.loop) link(node(l.id, l.stations[l.stations.length - 1]), node(l.id, l.stations[0]), l.hop, 'hop');
 }
 
+const slow = new Map(SLOW_TRANSFERS.map(([line, station, min]) => [`${line}|${station}`, min]));
+const transferMin = (station: string, a: string, b: string) =>
+  Math.max(slow.get(`${a}|${station}`) ?? TRANSFER_MIN, slow.get(`${b}|${station}`) ?? TRANSFER_MIN);
+
 const through = new Set(THROUGH.flatMap(([a, b, s]) => [`${a}|${b}|${s}`, `${b}|${a}|${s}`]));
 for (const [station, ids] of byStation) {
   for (let i = 0; i < ids.length; i++) {
     for (let j = i + 1; j < ids.length; j++) {
       const direct = through.has(`${nodeLine[ids[i]]}|${nodeLine[ids[j]]}|${station}`);
-      link(ids[i], ids[j], direct ? THROUGH_MIN : TRANSFER_MIN, direct ? 'through' : 'transfer');
+      link(ids[i], ids[j], direct ? THROUGH_MIN : transferMin(station, nodeLine[ids[i]], nodeLine[ids[j]]), direct ? 'through' : 'transfer');
     }
   }
 }
 
+// 離れたホーム（SLOW_TRANSFERS）へは、ふつうの乗り換えより余分にかかる分を徒歩連絡にも足す
+const farther = (node: number) => (slow.get(`${nodeLine[node]}|${nodeStation[node]}`) ?? TRANSFER_MIN) - TRANSFER_MIN;
 for (const [a, b, min] of WALK_LINKS) {
   for (const na of byStation.get(a) ?? []) {
-    for (const nb of byStation.get(b) ?? []) link(na, nb, min, 'walk');
+    for (const nb of byStation.get(b) ?? []) link(na, nb, min + farther(na) + farther(nb), 'walk');
   }
 }
 

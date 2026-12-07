@@ -700,7 +700,7 @@ export default function App() {
                           c={cond}
                           href={buildUrl(linkCond, { view: 'search', ids: [], room: h.p.id })}
                           fav={favIds.includes(h.p.id)}
-                          office={view === 'fav' || cond.sort === 'office'}
+                          office={view === 'fav' || view === 'draft' || cond.sort === 'office'}
                           onFav={() => toggleFav(h.p.id)}
                           onOpen={() => open({ t: 'room', id: h.p.id })}
                         />

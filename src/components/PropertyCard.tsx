@@ -78,7 +78,7 @@ interface Props {
   c: Conditions;
   href: string;
   fav: boolean;
-  /** 会社までの通勤時間を出すか（お気に入りの一覧と、会社まで近い順に並べたとき） */
+  /** 会社までの通勤時間を出すか（お気に入りとドラフトの一覧と、会社まで近い順に並べたとき） */
   office?: boolean;
   onFav: () => void;
   onOpen: () => void;

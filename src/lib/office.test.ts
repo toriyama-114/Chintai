@@ -100,6 +100,25 @@ describe('会社までの通勤（officeCommute）', () => {
     expect(officeCommute({ access: [{ line: 'どこかの線', station: 'どこにもない', walk: 5 }] })).toBeNull();
   });
 
+  it('JR京葉線の駅からは京葉線の八丁堀で降り、会社まではホームが深い分だけ長く歩く', () => {
+    const commute = officeCommute({ access: [{ line: 'JR京葉線', station: '葛西臨海公園', walk: 20 }] })!;
+    expect(commute.office).toMatchObject({ station: '八丁堀', lines: ['je'], walk: 6 });
+    expect(commute.route.legs).toEqual([
+      { kind: 'ride', line: 'je', stations: ['葛西臨海公園', '新木場', '潮見', '越中島', '八丁堀'], minutes: 10 },
+    ]);
+    expect(commute.minutes).toBe(20 + 10 + 6);
+  });
+
+  it('東京駅の京葉線への乗り換えと、大手町からの徒歩連絡は、離れたホームの分だけ長い', () => {
+    const transfer = routeBetween('神田', '潮見')!.legs.find((leg) => leg.kind === 'transfer');
+    expect(transfer).toMatchObject({ at: '東京', to: 'je', minutes: 12 });
+    // 京葉線のホームを使わない乗り換えは 5 分のまま
+    expect(routeBetween('赤土小学校前', '八丁堀')!.legs.filter((leg) => leg.kind === 'transfer').map((leg) => leg.minutes)).toEqual([5, 5]);
+    // 大手町から京葉線のホームへは、ほかのホームへの徒歩連絡（9 分）より長い
+    expect(routeBetween('大手町', '東京', ['je'])!.minutes).toBeGreaterThan(routeBetween('大手町', '東京', ['jy'])!.minutes);
+    expect(routeBetween('大手町', '東京', ['je'])!.minutes).toBeGreaterThanOrEqual(12);
+  });
+
   it('会社の近くの駅に住んでいれば、乗車なしで歩くだけ', () => {
     const commute = officeCommute({ access: [{ line: '都営浅草線', station: '宝町', walk: 2 }] })!;
     expect(commute.route.legs).toEqual([]);

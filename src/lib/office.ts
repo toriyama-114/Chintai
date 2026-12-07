@@ -20,10 +20,11 @@ export interface OfficeStation {
 
 /**
  * 会社の最寄りの駅と、会社までの徒歩（OpenStreetMap の出口からの距離をもとに、ホームから地上に出る分を足した概算）。
- * JR京葉線の八丁堀（約6分）は、路線データに京葉線が無いので入れていない。
+ * 八丁堀は、日比谷線のホームは会社に近く、JR京葉線のホームは深くて離れているので、着く路線で分ける。
  */
 export const OFFICE_STATIONS: OfficeStation[] = [
-  { station: '八丁堀', exit: 'A5出口', walk: 3 },
+  { station: '八丁堀', exit: 'A5出口', walk: 3, lines: ['h'] },
+  { station: '八丁堀', exit: '京葉線', walk: 6, lines: ['je'] },
   { station: '宝町', exit: 'A8出口', walk: 5 },
   { station: '茅場町', exit: '1番出口', walk: 7 },
   { station: '京橋', exit: '', walk: 8 },

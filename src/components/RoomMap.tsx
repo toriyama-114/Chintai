@@ -10,7 +10,7 @@ import type { SavedNearby } from '../../scripts/nearby-store.mjs';
 import type { NearbyPlace } from '../../scripts/nearby.mjs';
 import type { Property } from '../data/properties';
 import { STATION_COORDS } from '../data/station-coords';
-import { LINE_BY_ID } from '../data/stations';
+import { LINE_BY_ID, SLOW_TRANSFERS } from '../data/stations';
 import { TRANSFER_MIN } from '../data/transit';
 import { homePoint, type Point } from '../lib/geo';
 import { nearbyFor } from '../lib/nearby-collect';
@@ -321,7 +321,7 @@ export default function RoomMap({ p, commute, nearby }: { p: Property; commute: 
           )}
           <p className="hint">
             {home.status === 'error' ? '家の位置を地図に置けませんでした。' : '家の位置は町丁目の中心です（建物とは数百mずれることがあります）。'}
-            乗車・乗り換えは概算で、待ち時間を含みません（乗り換えは一律{TRANSFER_MIN}分）。線は駅と駅を直線で結んでいます。
+            乗車・乗り換えは概算で、待ち時間を含みません（乗り換えは{TRANSFER_MIN}分{SLOW_TRANSFERS.map(([line, station, min]) => `、${station}駅の${lineName(line)}との乗り換えは${min}分`).join('')}で数えます）。線は駅と駅を直線で結んでいます。
           </p>
         </div>
       )}
