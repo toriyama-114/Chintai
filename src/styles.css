@@ -2701,15 +2701,210 @@ h4 {
   color: var(--brand-ink);
 }
 
-/* お気に入りの部屋の詳細に埋め込む地図 */
-.room-map iframe {
-  display: block;
+/* 部屋の詳細の地図（会社までの経路・周辺の施設） */
+.map-canvas {
+  position: relative;
+  /* Leaflet の部品の重なりを地図の中に閉じ込め、シートの見出しや下のボタンより前に出さない */
+  isolation: isolate;
+  z-index: 0;
   width: 100%;
-  aspect-ratio: 4 / 3;
-  max-height: 320px;
-  border: 0;
+  height: 340px;
   border-radius: 10px;
+  overflow: hidden;
   background: #e9e3d9;
+  font: inherit;
+}
+
+.map-icon {
+  background: none;
+  border: 0;
+}
+
+.map-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.leaflet-tooltip.map-label {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.leaflet-tooltip.map-label::before {
+  display: none;
+}
+
+.map-label-text span {
+  display: block;
+  font-weight: 700;
+}
+
+.map-label-text span + span {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--sub);
+}
+
+.map-popup {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.map-popup span:first-child {
+  font-weight: 700;
+}
+
+.map-popup span + span {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.route {
+  margin-top: 10px;
+}
+
+.route-total {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.route-total b {
+  font-size: 20px;
+}
+
+.route-total small {
+  color: var(--sub);
+}
+
+.route-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-bottom: 8px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.route-bar i {
+  flex-basis: 0;
+}
+
+.route-bar i.walk {
+  opacity: 0.45;
+}
+
+.route-legs {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-legs li {
+  display: grid;
+  grid-template-columns: 12px auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px dashed #e6e0d7;
+  font-size: 13.5px;
+}
+
+.route-legs li:last-child {
+  border-bottom: 0;
+}
+
+.route-legs .route-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.route-legs .walk .route-dot {
+  opacity: 0.45;
+}
+
+.route-legs .transfer,
+.route-legs .through {
+  color: var(--sub);
+}
+
+.route-legs .transfer .route-dot,
+.route-legs .through .route-dot {
+  width: 8px;
+  height: 8px;
+  margin-left: 2px;
+}
+
+.route-detail {
+  min-width: 0;
+  color: var(--sub);
+  font-size: 12.5px;
+}
+
+.route-min {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-legend-box {
+  margin-top: 10px;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.map-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 10px 4px 5px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.map-legend button > span {
+  display: inline-flex;
+}
+
+.map-legend button small {
+  color: var(--sub);
+}
+
+.map-legend button.off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.map-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
 }
 
 .room-map .map-route {

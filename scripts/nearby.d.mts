@@ -5,3 +5,5 @@ export interface NearbyPlace { name: string; meters: number; hours: string; lat:
 export interface NearbyGroup { label: string; places: NearbyPlace[] }
 export interface Nearby { place: string; lines: string[]; concerns?: string; groups?: NearbyGroup[]; radius?: number }
 export function nearbyLookup(fetcher?: typeof fetch): (address: string) => Promise<Nearby | null>;
+/** 住所 → 座標（国土地理院の住所検索。町丁目までの住所なので、返るのは町丁目の中心）。見つからなければ null。 */
+export function geocode(address: string, fetcher?: typeof fetch): Promise<{ lat: number; lng: number; title: string } | null>;

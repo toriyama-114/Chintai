@@ -216,3 +216,5 @@ npm run build    # dist/ に静的ファイルを出力
 | `src/components/` | 絞り込み、駅選択、物件カード、詳細、共有シート |
 | `src/components/WardMap.tsx` / `src/data/ward-map.ts` | 区ごとのマップ（犯罪件数・平均家賃）と、その元データ（区の境界・警視庁の認知件数） |
 | `scripts/build-ward-map.mjs` | `src/data/ward-map.ts` を作り直す（犯罪件数の統計が更新されたとき） |
+| `src/components/RoomMap.tsx` / `src/lib/office.ts` | 部屋の詳細の地図（Leaflet＋地理院タイル）。会社までの経路（区間ごとの分数）と、周辺施設を種類ごとのアイコンで出す |
+| `scripts/build-station-coords.mjs` | 経路を描くための駅の位置 `src/data/station-coords.ts` を OpenStreetMap から作り直す（`src/data/stations.ts` に駅を足したとき。`node --experimental-strip-types scripts/build-station-coords.mjs`） |

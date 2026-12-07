@@ -11,12 +11,17 @@ import {
   type Conditions,
   type Who,
 } from '../lib/conditions';
+import { lazy, Suspense, useMemo } from 'react';
 import { useDetail } from '../lib/detail';
+import { OFFICE, officeCommute } from '../lib/office';
 import { Icon } from './Icon';
 import { NearbyPlaces } from './NearbyPlaces';
 import { AccessLine, PlanImage } from './PropertyCard';
 import { Sheet } from './Sheet';
 import { RoomReview } from './RoomReview';
+
+// 地図（Leaflet）は大きいので、詳細を開いたときに読み込む
+const RoomMap = lazy(() => import('./RoomMap'));
 
 interface Props {
   p: Property;
@@ -44,10 +49,10 @@ export function placeMapUrl(address: string): string {
   return `https://www.google.com/maps/search/?${q}`;
 }
 
-/** 物件の所在地にピンを立てた Googleマップを、詳細画面に埋め込む URL（API キー不要の埋め込み）。 */
-export function placeEmbedUrl(address: string): string {
-  const q = new URLSearchParams({ q: address, z: '16', hl: 'ja', output: 'embed' });
-  return `https://maps.google.com/maps?${q}`;
+/** 物件の所在地から会社までの電車経路を、Googleマップで開く URL（会社は座標で渡す）。 */
+export function officeRouteUrl(address: string, office: { lat: number; lng: number }): string {
+  const q = new URLSearchParams({ api: '1', origin: address, destination: `${office.lat},${office.lng}`, travelmode: 'transit' });
+  return `https://www.google.com/maps/dir/?${q}`;
 }
 
 function listedLabel(p: Property): string | null {
@@ -67,6 +72,7 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, 
   const structure = detail?.structure ?? p.structure;
   const direction = detail?.direction ?? p.direction;
   const listed = listedLabel(p);
+  const commute = useMemo(() => officeCommute(p), [p]);
 
   const commuteRow = (who: Who, station: string | undefined, minutes: number | null, max: number | null | undefined) => {
     const cls = who.toLowerCase();
@@ -180,19 +186,22 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, 
           <p className="hint">駅徒歩＋乗車・乗り換え時間の概算です。正確な時間はGoogleマップで、到着時刻を指定して確かめてください。</p>
         </section>
 
-        {fav && p.address && (
+        {p.address && (
           <section className="box room-map">
             <h4>地図</h4>
-            <iframe
-              title={`${p.name}の地図`}
-              src={placeEmbedUrl(p.address)}
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
-            <a className="map-route" href={placeMapUrl(p.address)} target="_blank" rel="noopener noreferrer">
-              Googleマップで開く
-              <Icon name="right" size={14} />
-            </a>
+            <Suspense fallback={<div className="map-canvas" />}>
+              <RoomMap p={p} commute={commute} nearby={nearby} />
+            </Suspense>
+            <div className="map-links">
+              <a className="map-route" href={officeRouteUrl(p.address, OFFICE)} target="_blank" rel="noopener noreferrer">
+                会社までの経路をGoogleマップで見る
+                <Icon name="right" size={14} />
+              </a>
+              <a className="map-route" href={placeMapUrl(p.address)} target="_blank" rel="noopener noreferrer">
+                Googleマップで開く
+                <Icon name="right" size={14} />
+              </a>
+            </div>
           </section>
         )}
 

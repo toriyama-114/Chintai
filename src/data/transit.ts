@@ -1,13 +1,17 @@
-// 駅間の所要時間（概算）を求める。
-// ノード =（路線, 駅）。同じ駅の別路線へは乗り換えコストをかけて移動する。
+// 駅間の所要時間（概算）と、そのときに通る経路を求める。
+// ノード =（路線, 駅）。同じ駅の別路線へは乗り換えコストをかけて移動する。待ち時間は含めない。
 import { LINES, THROUGH, WALK_LINKS } from './stations';
 
-const TRANSFER_MIN = 5;
+export const TRANSFER_MIN = 5;
 const THROUGH_MIN = 1;
+
+/** 辺の種類: 同じ路線の隣の駅へ／同じ駅での乗り換え／直通運転／駅名の違う駅への徒歩連絡 */
+type EdgeKind = 'hop' | 'transfer' | 'through' | 'walk';
 
 interface Edge {
   to: number;
   cost: number;
+  kind: EdgeKind;
 }
 
 const nodeStation: string[] = [];
@@ -32,16 +36,16 @@ function node(lineId: string, station: string): number {
   return i;
 }
 
-function link(a: number, b: number, cost: number) {
-  adj[a].push({ to: b, cost });
-  adj[b].push({ to: a, cost });
+function link(a: number, b: number, cost: number, kind: EdgeKind) {
+  adj[a].push({ to: b, cost, kind });
+  adj[b].push({ to: a, cost, kind });
 }
 
 for (const l of LINES) {
   for (let i = 0; i < l.stations.length - 1; i++) {
-    link(node(l.id, l.stations[i]), node(l.id, l.stations[i + 1]), l.hop);
+    link(node(l.id, l.stations[i]), node(l.id, l.stations[i + 1]), l.hop, 'hop');
   }
-  if (l.loop) link(node(l.id, l.stations[l.stations.length - 1]), node(l.id, l.stations[0]), l.hop);
+  if (l.loop) link(node(l.id, l.stations[l.stations.length - 1]), node(l.id, l.stations[0]), l.hop, 'hop');
 }
 
 const through = new Set(THROUGH.flatMap(([a, b, s]) => [`${a}|${b}|${s}`, `${b}|${a}|${s}`]));
@@ -49,26 +53,35 @@ for (const [station, ids] of byStation) {
   for (let i = 0; i < ids.length; i++) {
     for (let j = i + 1; j < ids.length; j++) {
       const direct = through.has(`${nodeLine[ids[i]]}|${nodeLine[ids[j]]}|${station}`);
-      link(ids[i], ids[j], direct ? THROUGH_MIN : TRANSFER_MIN);
+      link(ids[i], ids[j], direct ? THROUGH_MIN : TRANSFER_MIN, direct ? 'through' : 'transfer');
     }
   }
 }
 
 for (const [a, b, min] of WALK_LINKS) {
   for (const na of byStation.get(a) ?? []) {
-    for (const nb of byStation.get(b) ?? []) link(na, nb, min);
+    for (const nb of byStation.get(b) ?? []) link(na, nb, min, 'walk');
   }
 }
 
-const cache = new Map<string, Map<string, number>>();
+interface Search {
+  dist: number[];
+  /** 最短経路で 1 つ前のノード（出発駅のノードは -1） */
+  prev: number[];
+  prevKind: (EdgeKind | null)[];
+}
 
-/** 指定した駅から全駅への所要時間（分・概算）。未知の駅なら空の Map。 */
-export function travelTimesFrom(station: string): Map<string, number> {
-  const hit = cache.get(station);
+const searches = new Map<string, Search>();
+
+/** 指定した駅（の全路線のノード）から、全ノードへの最短時間と、どこから来たか。 */
+function search(station: string): Search {
+  const hit = searches.get(station);
   if (hit) return hit;
 
   const n = nodeStation.length;
   const dist = new Array<number>(n).fill(Infinity);
+  const prev = new Array<number>(n).fill(-1);
+  const prevKind = new Array<EdgeKind | null>(n).fill(null);
   const done = new Array<boolean>(n).fill(false);
   for (const s of byStation.get(station) ?? []) dist[s] = 0;
 
@@ -85,12 +98,29 @@ export function travelTimesFrom(station: string): Map<string, number> {
     done[u] = true;
     for (const e of adj[u]) {
       const d = best + e.cost;
-      if (d < dist[e.to]) dist[e.to] = d;
+      if (d < dist[e.to]) {
+        dist[e.to] = d;
+        prev[e.to] = u;
+        prevKind[e.to] = e.kind;
+      }
     }
   }
 
+  const result = { dist, prev, prevKind };
+  searches.set(station, result);
+  return result;
+}
+
+const cache = new Map<string, Map<string, number>>();
+
+/** 指定した駅から全駅への所要時間（分・概算）。未知の駅なら空の Map。 */
+export function travelTimesFrom(station: string): Map<string, number> {
+  const hit = cache.get(station);
+  if (hit) return hit;
+
+  const { dist } = search(station);
   const result = new Map<string, number>();
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < dist.length; i++) {
     if (dist[i] === Infinity) continue;
     const cur = result.get(nodeStation[i]);
     if (cur === undefined || dist[i] < cur) result.set(nodeStation[i], dist[i]);
@@ -98,4 +128,65 @@ export function travelTimesFrom(station: string): Map<string, number> {
   for (const [k, v] of result) result.set(k, Math.round(v));
   cache.set(station, result);
   return result;
+}
+
+/** 経路の 1 区間 */
+export type RouteLeg =
+  /** 1 つの路線に乗る。stations は乗る駅から降りる駅まで（途中の駅を含む） */
+  | { kind: 'ride'; line: string; stations: string[]; minutes: number }
+  /** 同じ駅で別の路線に乗り換える（through は直通運転で、ほぼそのまま乗っていける） */
+  | { kind: 'transfer'; at: string; from: string; to: string; through: boolean; minutes: number }
+  /** 名前の違う駅まで歩いて乗り換える */
+  | { kind: 'walk'; from: string; to: string; minutes: number };
+
+export interface Route {
+  from: string;
+  to: string;
+  /** 合計（分）。travelTimesFrom(from).get(to) と同じ値 */
+  minutes: number;
+  legs: RouteLeg[];
+}
+
+/**
+ * from 駅から to 駅までの最短経路（乗車・乗り換え・駅間の徒歩の区間に分けたもの）。どちらかが未知の駅・つながらないときは null。
+ * 区間の分数は、合計と食い違わないよう、通過した時刻を丸めた差にしている。
+ * toLines を渡すと、そのいずれかの路線で to 駅に着く経路に限る（駅の出口が路線ごとに違うときのため）。
+ */
+export function routeBetween(from: string, to: string, toLines?: string[]): Route | null {
+  const goals = byStation.get(to)?.filter((i) => !toLines || toLines.includes(nodeLine[i]));
+  if (!byStation.has(from) || !goals?.length) return null;
+  if (from === to) return { from, to, minutes: 0, legs: [] };
+
+  const { dist, prev, prevKind } = search(from);
+  let goal = -1;
+  for (const g of goals) if (goal < 0 || dist[g] < dist[goal]) goal = g;
+  if (goal < 0 || dist[goal] === Infinity) return null;
+
+  const path: number[] = [];
+  for (let u = goal; u >= 0; u = prev[u]) path.unshift(u);
+
+  const legs: RouteLeg[] = [];
+  const minutesBetween = (a: number, b: number) => Math.round(dist[b]) - Math.round(dist[a]);
+  let rideStart = -1;
+  const closeRide = (end: number) => {
+    if (rideStart < 0) return;
+    const stations = path.slice(path.indexOf(rideStart), path.indexOf(end) + 1).map((i) => nodeStation[i]);
+    legs.push({ kind: 'ride', line: nodeLine[end], stations, minutes: minutesBetween(rideStart, end) });
+    rideStart = -1;
+  };
+  for (let k = 1; k < path.length; k++) {
+    const a = path[k - 1];
+    const b = path[k];
+    const kind = prevKind[b];
+    if (kind === 'hop') {
+      if (rideStart < 0) rideStart = a;
+      continue;
+    }
+    closeRide(a);
+    if (kind === 'walk') legs.push({ kind: 'walk', from: nodeStation[a], to: nodeStation[b], minutes: minutesBetween(a, b) });
+    else legs.push({ kind: 'transfer', at: nodeStation[b], from: nodeLine[a], to: nodeLine[b], through: kind === 'through', minutes: minutesBetween(a, b) });
+  }
+  closeRide(path[path.length - 1]);
+
+  return { from, to, minutes: Math.round(dist[goal]), legs };
 }
