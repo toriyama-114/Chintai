@@ -21,6 +21,7 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { updateConditionLog } from './board-log.mjs';
+import { REMOVED_PATH, localFavoriteBoard, removeEndedFavorites } from './fav-cleanup.mjs';
 import { acquireLock } from './lock.mjs';
 import { BlockedError, NotFoundError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
@@ -515,6 +516,18 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
   if (canPublish && !scanOnly) {
     log(`内訳: ${Object.entries(SOURCE_LABELS).map(([s, label]) => `${label} ${dataset.counts[s].toLocaleString('ja-JP')} 部屋`).join(' / ')}`);
     await upload();
+  }
+
+  // ---- 掲載が終わったお気に入りを外す（共有ボード）----
+  // SUUMO の一覧を最後まで読み直した回だけ行う（データに無い = 一覧から消えた、と言えるのはそのときだけなので）。
+  // fetch.config.json で "removeEndedFavorites": false にすると行わない。
+  if (!scanOnly && run.includes('suumo') && !maxPages && !onlyAreas && !cut.length && config.removeEndedFavorites !== false) {
+    try {
+      const board = await localFavoriteBoard();
+      if (board) await removeEndedFavorites({ board, properties: dataset.properties, recordPath: REMOVED_PATH, log, delayMs: Math.max(2000, config.delayMs ?? 3000) });
+    } catch (err) {
+      log(`掲載が終わったお気に入りを外せませんでした（次の取得でもう一度試します）: ${err?.message ?? err}`);
+    }
   }
 
   // ---- こだわり条件（設備）の調査 ----

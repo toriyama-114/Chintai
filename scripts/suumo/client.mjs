@@ -58,23 +58,37 @@ export function createClient({ origin = 'https://suumo.jp', site = 'SUUMO', dela
   let last = 0;
   let queue = Promise.resolve();
 
-  async function raw(path) {
+  /** 間隔を空けて 1 回読む。manual なら転送を追わずに、そのままの応答を返す */
+  async function request(path, redirect = 'follow') {
     const wait = last + delayMs - Date.now();
     if (wait > 0) await sleep(wait);
     last = Date.now();
     const res = await fetch(origin + path, {
       headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'ja' },
+      redirect,
       signal: AbortSignal.timeout(30000),
     });
     if (res.status === 403 || res.status === 429) {
       throw new BlockedError(`${site} にアクセスを拒否されました（HTTP ${res.status}）。取得を中止します。`);
     }
+    return res;
+  }
+
+  async function raw(path) {
+    const res = await request(path);
     if (res.status === 404 || res.status === 410) throw new NotFoundError(`HTTP ${res.status}: ${path}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${path}`);
     return res.text();
   }
 
-  async function get(path) {
+  /** 転送を追わずに読む。→ { status, location, text }（text は 2xx のときだけ）。サーバーのエラー（5xx）は例外 */
+  async function rawPeek(path) {
+    const res = await request(path, 'manual');
+    if (res.status >= 500) throw new Error(`HTTP ${res.status}: ${path}`);
+    return { status: res.status, location: res.headers.get('location'), text: res.ok ? await res.text() : '' };
+  }
+
+  async function allowed(path) {
     if (!rules) {
       try {
         rules = parseRobots(await raw('/robots.txt'));
@@ -87,14 +101,14 @@ export function createClient({ origin = 'https://suumo.jp', site = 'SUUMO', dela
       }
     }
     if (!isAllowed(rules, path)) throw new Error(`robots.txt で禁止されているパスです: ${path}`);
-    return raw(path);
   }
 
   // 通信エラーや一時的なサーバーエラーは、間を空けて 2 回までやり直す（拒否された場合はやり直さない）
-  async function getWithRetry(path) {
+  async function withRetry(path, once) {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await get(path);
+        await allowed(path);
+        return await once(path);
       } catch (err) {
         const final = err instanceof BlockedError || err instanceof NotFoundError || /robots\.txt/.test(err?.message ?? '');
         if (final || attempt >= 2) throw err;
@@ -106,11 +120,14 @@ export function createClient({ origin = 'https://suumo.jp', site = 'SUUMO', dela
   }
 
   // 同時に複数の依頼が来ても 1 件ずつ順番に処理する
+  const enqueue = (path, once) => {
+    const run = queue.then(() => withRetry(path, once));
+    queue = run.catch(() => {});
+    return run;
+  };
   return {
-    get(path) {
-      const run = queue.then(() => getWithRetry(path));
-      queue = run.catch(() => {});
-      return run;
-    },
+    get: (path) => enqueue(path, raw),
+    /** 転送を追わずに読む（募集が終わった物件のページが、別のページへ転送されるかを見るため）→ { status, location, text } */
+    peek: (path) => enqueue(path, rawPeek),
   };
 }
