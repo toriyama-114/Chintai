@@ -836,7 +836,6 @@ export default function App() {
                 onFav={() => toggleFav(p.id)}
                 onVisit={() => toggleVisit(p.id)}
                 onShare={() => open({ t: 'share', kind: 'room', id: p.id })}
-                onPickCommute={(who) => open({ t: 'commute', who })}
                 onClose={close}
               />
             );

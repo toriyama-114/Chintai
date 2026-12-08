@@ -1,16 +1,5 @@
 import { FEATURE_GROUPS, SOURCE_LABEL, TYPE_LABEL, type Property } from '../data/properties';
-import {
-  ageLabel,
-  annotate,
-  depositLabel,
-  floorLabel,
-  initialCost,
-  man,
-  yen,
-  WHO_LABEL,
-  type Conditions,
-  type Who,
-} from '../lib/conditions';
+import { ageLabel, depositLabel, floorLabel, initialCost, man, yen, type Conditions } from '../lib/conditions';
 import { lazy, Suspense, useMemo } from 'react';
 import { useDetail } from '../lib/detail';
 import { OFFICE, officeCommute } from '../lib/office';
@@ -36,14 +25,7 @@ interface Props {
   onFav: () => void;
   onVisit: () => void;
   onShare: () => void;
-  onPickCommute: (who: Who) => void;
   onClose: () => void;
-}
-
-/** 物件の所在地から通勤先の駅までの電車経路を、Googleマップで開く URL。 */
-export function transitRouteUrl(address: string, station: string): string {
-  const q = new URLSearchParams({ api: '1', origin: address, destination: `${station}駅`, travelmode: 'transit' });
-  return `https://www.google.com/maps/dir/?${q}`;
 }
 
 /** 物件の所在地を、Googleマップで開く URL。 */
@@ -63,8 +45,7 @@ function listedLabel(p: Property): string | null {
   return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
 }
 
-export function PropertyDetail({ p, listings, onOpenRoom, c, fav, visit, nearby = fav, onFav, onVisit, onShare, onPickCommute, onClose }: Props) {
-  const hit = annotate(p, c);
+export function PropertyDetail({ p, listings, onOpenRoom, c, fav, visit, nearby = fav, onFav, onVisit, onShare, onClose }: Props) {
   const cost = initialCost(p);
   const state = useDetail(p);
   const detail = state.status === 'ready' ? state.detail : null;
@@ -76,42 +57,6 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, visit, nearby 
   const direction = detail?.direction ?? p.direction;
   const listed = listedLabel(p);
   const commute = useMemo(() => officeCommute(p), [p]);
-
-  const commuteRow = (who: Who, station: string | undefined, minutes: number | null, max: number | null | undefined) => {
-    const cls = who.toLowerCase();
-    if (!station || minutes === null) {
-      return (
-        <button type="button" className="commute-set" onClick={() => onPickCommute(who)}>
-          <span className={`who-badge ${cls}`}>{who}</span>
-          {WHO_LABEL[who]}の通勤先を設定する
-          <Icon name="right" size={16} />
-        </button>
-      );
-    }
-    const known = Number.isFinite(minutes);
-    const over = known && max != null && minutes > max;
-    return (
-      <div className="commute-bar">
-        <div className="commute-bar-head">
-          <span className={`who-badge ${cls}`}>{who}</span>
-          <span className="commute-dest">{station}駅まで</span>
-          <b>{known ? `約${minutes}分` : '不明'}</b>
-        </div>
-        {known ? (
-          <div className="bar">
-            <i className={cls} style={{ width: `${Math.min(100, (minutes / 75) * 100)}%` }} />
-          </div>
-        ) : (
-          <p className="hint">最寄り駅がこのアプリの路線データに無いため、計算できません。</p>
-        )}
-        {over && <p className="warn">設定した上限（{max}分）を超えています</p>}
-        <a className="map-route" href={transitRouteUrl(p.address, station)} target="_blank" rel="noopener noreferrer">
-          Googleマップで経路を見る
-          <Icon name="right" size={14} />
-        </a>
-      </div>
-    );
-  };
 
   const extra: [string, string | null | undefined][] = [
     ['条件', detail?.conditions],
@@ -185,13 +130,6 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, visit, nearby 
         )}
 
         <RoomReview p={p} listings={listings} state={state} c={c} onOpen={onOpenRoom} />
-
-        <section className="box">
-          <h4>ふたりの通勤時間</h4>
-          {commuteRow('A', c.commuteA?.station, hit.a, c.commuteA?.max)}
-          {commuteRow('B', c.commuteB?.station, hit.b, c.commuteB?.max)}
-          <p className="hint">駅徒歩＋乗車・乗り換え時間の概算です。正確な時間はGoogleマップで、到着時刻を指定して確かめてください。</p>
-        </section>
 
         {p.address && (
           <section className="box room-map">

@@ -5,7 +5,7 @@ import type { DetailState } from '../lib/detail';
 import { money, reviewFavorite } from '../lib/favorite-review';
 import { reviewCloud, type SavedReview, type SavedTopic } from '../lib/review-cloud';
 import {
-  cloudSaved, heldApiKey, holdApiKey, mergeStatus, newer, onHeldKeyChange, onReviewSaved, requestStatus,
+  cloudSaved, heldApiKey, mergeStatus, newer, onHeldKeyChange, onReviewSaved, requestStatus,
   reviewDirectly, reviewInput, reviewUrl, type ReviewStatus,
 } from '../lib/review-client';
 import { evaluateTopics, REVIEW_GROUPS, REVIEW_TONES, reviewTone, type ReviewTone, type ReviewTopic } from '../lib/review-topics';
@@ -91,6 +91,8 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   // このブラウザから採点するとき（direct）に使うもの: 入力中のAPIキー、キーを覚えているか、採点や保存の失敗、保存できていない評価。
   const [keyText, setKeyText] = useState('');
   const [hasKey, setHasKey] = useState(() => heldApiKey() !== '');
+  // キーの入力欄は普段は隠し、キーが無いまま評価を押したときだけ出す。
+  const [askKey, setAskKey] = useState(false);
   const [runError, setRunError] = useState('');
   const [unsaved, setUnsaved] = useState<SavedReview | null>(null);
   const keyId = useId();
@@ -161,7 +163,7 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
   async function start() {
     if (sending.current || busy || !status?.enabled) return;
     const apiKey = status.direct ? keyText.trim() || heldApiKey() : '';
-    if (status.direct && !apiKey) return;
+    if (status.direct && !apiKey) { setAskKey(true); return; }
     sending.current = true;
     startedFrom.current = saved?.savedAt ?? null;
     setSubmitting(true);
@@ -193,11 +195,6 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
       sending.current = false;
       setSubmitting(false);
     }
-  }
-
-  function forgetKey() {
-    holdApiKey('');
-    setKeyText('');
   }
 
   const direct = Boolean(status?.direct);
@@ -232,17 +229,12 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
     setOpenIds(next);
   }
 
-  // このブラウザから採点するときだけ出す、APIキーの入力欄。キーを覚えているあいだは、入力済みであることだけを示す。
-  const needKey = direct && !hasKey && !keyText.trim();
-  const keyField = direct && <div className="review-key">
-    {hasKey ? <p><Icon name="check" size={14} /> OpenAIのAPIキーは入力済みです。
-      <button type="button" className="link-btn" onClick={forgetKey}>キーを消す</button></p>
-      : <>
-        <label htmlFor={keyId}>OpenAIのAPIキー</label>
-        <input id={keyId} type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="sk-…"
-          value={keyText} onChange={(e) => setKeyText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && state.status !== 'loading') void start(); }} />
-      </>}
+  // このブラウザから採点するときの、APIキーの入力欄。キーを覚えておらず、評価を押したときだけ出す。
+  const keyField = direct && askKey && !hasKey && <div className="review-key">
+    <label htmlFor={keyId}>OpenAIのAPIキー</label>
+    <input id={keyId} type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="sk-…" autoFocus
+      value={keyText} onChange={(e) => setKeyText(e.target.value)}
+      onKeyDown={(e) => { if (e.key === 'Enter' && state.status !== 'loading') void start(); }} />
     <small>キーは保存しません。ページを閉じると消えます。</small>
   </div>;
 
@@ -255,7 +247,7 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
 
     {canRun && !saved && !working && <div className="review-cta">
       {keyField}
-      <button type="button" className="btn primary" onClick={start} disabled={state.status === 'loading' || needKey}>
+      <button type="button" className="btn primary" onClick={start} disabled={state.status === 'loading'}>
         <Icon name="spark" size={18} /> 10項目をAIで評価する
       </button>
       <small>{state.status === 'loading' ? '募集元の詳細を読み込み中…' : '掲載情報・通勤時間・家賃の上限をOpenAIに送ります（数十秒）'}</small>
@@ -328,7 +320,7 @@ export function RoomReview({ p, listings, state, c, onOpen }: RoomProps) {
       </details>}
       {saved.map && <small>周辺施設は「{saved.map.place}」の中心から検索。地図データ © OpenStreetMap contributors／住所検索は国土地理院</small>}
       {canRun && !working && keyField}
-      {canRun && <button type="button" className="btn ghost small" onClick={start} disabled={working || state.status === 'loading' || needKey}>
+      {canRun && <button type="button" className="btn ghost small" onClick={start} disabled={working || state.status === 'loading'}>
         <Icon name="refresh" size={16} /> {working ? '評価中…' : '再評価する'}
       </button>}
     </footer>}
