@@ -4,7 +4,7 @@ export const NOW_YEAR = 2026;
 
 export type Layout = '1R' | '1K' | '1DK' | '1LDK' | '2K' | '2DK' | '2LDK' | '3K' | '3DK' | '3LDK' | '4LDK';
 export type BuildingType = 'mansion' | 'apartment' | 'house';
-export type Source = 'suumo' | 'droom' | 'housemate' | 'hebel' | 'eheya' | 'pitat';
+export type Source = 'suumo' | 'droom' | 'housemate' | 'hebel' | 'eheya' | 'pitat' | 'rehouse';
 export type Structure = 'RC' | 'SRC' | '鉄骨' | '軽量鉄骨' | '木造';
 
 export interface Access {
@@ -77,6 +77,7 @@ export const SOURCE_LABEL: Record<Source, string> = {
   hebel: 'ヘーベルメゾン',
   eheya: 'いい部屋ネット',
   pitat: 'ピタットハウス',
+  rehouse: '三井のリハウス',
 };
 
 export const TYPE_LABEL: Record<BuildingType, string> = { mansion: 'マンション', apartment: 'アパート', house: '一戸建て' };

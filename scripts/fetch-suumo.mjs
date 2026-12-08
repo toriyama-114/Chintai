@@ -29,6 +29,7 @@ import { fetchEheya } from './eheya/fetch.mjs';
 import { fetchHebel } from './hebel/fetch.mjs';
 import { fetchHousemate } from './housemate/fetch.mjs';
 import { fetchPitat } from './pitat/fetch.mjs';
+import { fetchRehouse } from './rehouse/fetch.mjs';
 import { parseDetail, parseList } from './suumo/parse.mjs';
 import { COMPUTED_FEATURES, STRUCT_SCANS, applyScan, applyStructure, carryOver, keptScans, readListPage, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
 
@@ -204,7 +205,7 @@ export function detailQueue(properties) {
 }
 
 /** 取得元のサイトの名前（ログ用。アプリの src/data/properties.ts の SOURCE_LABEL と同じ） */
-const SOURCE_LABELS = { suumo: 'SUUMO', droom: 'D-ROOM', housemate: 'ハウスメイト', hebel: 'ヘーベルメゾン', eheya: 'いい部屋ネット', pitat: 'ピタットハウス' };
+const SOURCE_LABELS = { suumo: 'SUUMO', droom: 'D-ROOM', housemate: 'ハウスメイト', hebel: 'ヘーベルメゾン', eheya: 'いい部屋ネット', pitat: 'ピタットハウス', rehouse: '三井のリハウス' };
 
 /** まとめる相手 o にしか無い情報を、掲載 p に足す（設備は合わせ、二人入居の可否・構造・向きは p に無いときだけ） */
 const fillFrom = (p, o) => ({
@@ -233,7 +234,9 @@ const crossKey = (p) => [p.address, p.floor, p.rent, p.layout, p.area].join('|')
  *   相手のサイトを取り直していない回は、前回まとめたときに足した分を引き継ぐ。
  */
 export function mergeDirect(byId, found, { previous = [], firstSeenById = new Map(), stale = new Set() } = {}) {
-  const idByKey = new Map([...byId.values()].map((p) => [crossKey(p), p.id]));
+  // 同じ部屋が SUUMO に複数の会社から載っていることがあるので、キーごとにすべての ID を持つ
+  const idsByKey = new Map();
+  for (const p of byId.values()) idsByKey.set(crossKey(p), [...(idsByKey.get(crossKey(p)) ?? []), p.id]);
   const previousById = new Map(previous.map((p) => [p.id, p]));
   let merged = 0;
   for (const item of found) {
@@ -244,17 +247,20 @@ export function mergeDirect(byId, found, { previous = [], firstSeenById = new Ma
     const also = new Set((before?.also ?? []).filter((s) => stale.has(s)));
     // also を持たない古いデータから引き継ぐときは、分からないままにしておく（アプリは別名から推し量る）
     const unknown = Boolean(before) && before.also === undefined && stale.size > 0;
-    const dup = idByKey.get(crossKey(p));
-    const gone = dup && dup !== p.id ? byId.get(dup) : null;
-    if (gone) p = fillFrom(p, gone);
-    else if (before && (before.also ?? []).some((s) => stale.has(s))) p = fillFrom(p, before);
-    if (gone) {
-      aliases.add(dup);
+    const gones = (idsByKey.get(crossKey(p)) ?? []).filter((id) => id !== p.id && byId.has(id)).map((id) => byId.get(id));
+    if (!gones.length && before && (before.also ?? []).some((s) => stale.has(s))) p = fillFrom(p, before);
+    for (const gone of gones) {
+      p = fillFrom(p, gone);
+      aliases.add(gone.id);
       for (const alias of gone.aliases ?? []) aliases.add(alias);
       also.add(gone.source ?? 'suumo');
       for (const s of gone.also ?? []) also.add(s);
-      if (!firstSeenById.has(p.id)) p = { ...p, firstSeen: gone.firstSeen ?? null };
-      byId.delete(dup);
+      byId.delete(gone.id);
+    }
+    if (gones.length) {
+      // 今回初めて見つけた部屋なら、外した側のいちばん早い「初めて見つけた日」を引き継ぐ（どれも分からなければ null）
+      const dates = gones.map((g) => g.firstSeen).filter(Boolean).sort();
+      if (!firstSeenById.has(p.id)) p = { ...p, firstSeen: dates[0] ?? null };
       merged++;
     }
     aliases.delete(p.id);
@@ -386,6 +392,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     // ここから下は多くの会社の募集が集まるサイト。ほかのサイトに無い部屋だけを足す
     { id: 'eheya', label: 'いい部屋ネット', fetch: (firstSeenOf) => fetchEheya({ config, stations, areas, log, maxPages, firstSeenOf, ...unlisted('eheya') }) },
     { id: 'pitat', label: 'ピタットハウス', fetch: (firstSeenOf) => fetchPitat({ config, stations, areas, log, maxPages, firstSeenOf, ...unlisted('pitat') }) },
+    { id: 'rehouse', label: '三井のリハウス', fetch: (firstSeenOf) => fetchRehouse({ config, areas, log, maxPages, firstSeenOf, ...unlisted('rehouse') }) },
   ];
   /** 今回取り直していないサイト（一覧が前回のまま）。取得に失敗したサイトも入る */
   const stale = new Set(sources.filter((x) => !run.includes(x)));

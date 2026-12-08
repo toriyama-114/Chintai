@@ -156,3 +156,16 @@ describe('まとめるときに、外した側にしか無い情報を足す', (
     expect(reread.get('b1')).toMatchObject({ features: ['bt'], twoOk: null, also: [] });
   });
 });
+
+describe('同じ部屋が SUUMO に複数載っているとき', () => {
+  const base = { address: '東京都目黒区架空町2', floor: 5, rent: 176000, layout: '2LDK', area: 55.52 };
+  const suumo = (id, extra = {}) => ({ id, source: 'suumo', firstSeen: null, features: [], ...base, ...extra });
+
+  it('1 回で全部まとめ、いちばん早い「初めて見つけた日」を引き継ぐ', () => {
+    const byId = new Map([suumo('s1', { firstSeen: '2026-12-05', features: ['wash'] }), suumo('s2', { firstSeen: '2026-12-02', features: ['al'] }), suumo('s3', { floor: 6 })].map((p) => [p.id, p]));
+    expect(mergeDirect(byId, [{ id: 'b1', source: 'hebel', firstSeen: null, features: [], ...base }])).toBe(1);
+    expect([...byId.keys()]).toEqual(['s3', 'b1']);
+    expect(byId.get('b1')).toMatchObject({ aliases: ['s1', 's2'], also: ['suumo'], firstSeen: '2026-12-02' });
+    expect(byId.get('b1').features.sort()).toEqual(['al', 'wash']);
+  });
+});
