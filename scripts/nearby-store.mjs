@@ -5,7 +5,7 @@
 //   /reviews/<ボードID>/saved/<「nearby:物件ID:」を鍵と混ぜたハッシュ> = 暗号化した { kind: 'nearby', roomId, address, savedAt, place, radius, concerns, groups }
 //
 // 地図データ（OpenStreetMap）は ODbL なので、出典を示せば保存して使い回してよい。
-const ROOM_ID = /^[sdhe]\d{1,24}$/;
+const ROOM_ID = /^(?:[sdheb]\d{1,24}|p[0-9A-Za-z_]{1,32})$/;
 /** これより古い結果は調べ直す（店の開店・閉店に追いつくため） */
 export const STALE_MS = 30 * 24 * 60 * 60 * 1000;
 

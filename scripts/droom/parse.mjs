@@ -24,12 +24,17 @@ export function ageFromBuilt(raw, now = new Date()) {
   return Math.max(0, Math.floor(months / 12));
 }
 
-/** 「東京都 江戸川区東葛西２丁目 3-12」→「東京都江戸川区東葛西2」（SUUMO と同じ、町名＋丁目までの形にそろえる） */
+/**
+ * 「東京都 江戸川区東葛西２丁目 3-12」→「東京都江戸川区東葛西2」（SUUMO と同じ、町名＋丁目までの形にそろえる）。
+ * 丁目の無い町の番地（「架空町1226−1」「架空町715」）は外して、町名だけにする（SUUMO もそう載せる）。
+ * 丁目は 2 桁まで、番地は 3 桁以上の数字として見分ける。
+ */
 export function normalizeAddress(raw) {
   return toHalf(raw)
     .replace(/\s+/g, '')
     .replace(/(\d+)丁目.*$/, '$1')
-    .replace(/(\D)(\d+)[-‐－ー]\d.*$/, '$1$2');
+    .replace(/(\D)(\d{1,2})[-‐－ー−―]\d.*$/, '$1$2')
+    .replace(/(\D)\d{3,}(?:[-‐－ー−―].*)?$/, '$1');
 }
 
 const labeled = (block, label) => {

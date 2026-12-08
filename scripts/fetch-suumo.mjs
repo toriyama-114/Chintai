@@ -26,7 +26,9 @@ import { BlockedError, NotFoundError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
 import { fetchDroom } from './droom/fetch.mjs';
 import { fetchEheya } from './eheya/fetch.mjs';
+import { fetchHebel } from './hebel/fetch.mjs';
 import { fetchHousemate } from './housemate/fetch.mjs';
+import { fetchPitat } from './pitat/fetch.mjs';
 import { parseDetail, parseList } from './suumo/parse.mjs';
 import { COMPUTED_FEATURES, STRUCT_SCANS, applyScan, applyStructure, carryOver, keptScans, readListPage, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
 
@@ -201,6 +203,18 @@ export function detailQueue(properties) {
   return properties.filter((p) => (p.source ?? 'suumo') === 'suumo' && p.fx === false).sort((a, b) => (a.firstSeen ?? '').localeCompare(b.firstSeen ?? ''));
 }
 
+/** 取得元のサイトの名前（ログ用。アプリの src/data/properties.ts の SOURCE_LABEL と同じ） */
+const SOURCE_LABELS = { suumo: 'SUUMO', droom: 'D-ROOM', housemate: 'ハウスメイト', hebel: 'ヘーベルメゾン', eheya: 'いい部屋ネット', pitat: 'ピタットハウス' };
+
+/** まとめる相手 o にしか無い情報を、掲載 p に足す（設備は合わせ、二人入居の可否・構造・向きは p に無いときだけ） */
+const fillFrom = (p, o) => ({
+  ...p,
+  features: [...new Set([...(p.features ?? []), ...(o.features ?? [])])],
+  twoOk: p.twoOk ?? o.twoOk ?? null,
+  structure: p.structure ?? o.structure ?? null,
+  direction: p.direction ?? o.direction ?? null,
+});
+
 /** 別のサイトに載っている同じ部屋を見分けるためのキー（所在地・階・賃料・間取り・面積） */
 const crossKey = (p) => [p.address, p.floor, p.rent, p.layout, p.area].join('|');
 
@@ -214,6 +228,9 @@ const crossKey = (p) => [p.address, p.floor, p.rent, p.layout, p.area].join('|')
  * - 「いま、ほかのどのサイトにも載っているか」を also に入れる（アプリの「SUUMO に載っていない部屋だけ」で使う）。
  *   別名は相手の掲載が消えても残すので、いまも載っているかは別名からは分からない。
  *   今回取り直していないサイト（stale）の分は相手の一覧が前回のままなので、前回の also を引き継ぐ。
+ * - 外した側にしか無い情報（設備・二人入居の可否・構造・向き）を足す。サイトによって設備欄の書き方が違い
+ *   （室内洗濯機置場が書かれていない、など）、まとめたとたんに絞り込みから外れないように。
+ *   相手のサイトを取り直していない回は、前回まとめたときに足した分を引き継ぐ。
  */
 export function mergeDirect(byId, found, { previous = [], firstSeenById = new Map(), stale = new Set() } = {}) {
   const idByKey = new Map([...byId.values()].map((p) => [crossKey(p), p.id]));
@@ -229,6 +246,8 @@ export function mergeDirect(byId, found, { previous = [], firstSeenById = new Ma
     const unknown = Boolean(before) && before.also === undefined && stale.size > 0;
     const dup = idByKey.get(crossKey(p));
     const gone = dup && dup !== p.id ? byId.get(dup) : null;
+    if (gone) p = fillFrom(p, gone);
+    else if (before && (before.also ?? []).some((s) => stale.has(s))) p = fillFrom(p, before);
     if (gone) {
       aliases.add(dup);
       for (const alias of gone.aliases ?? []) aliases.add(alias);
@@ -353,20 +372,20 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
   // 消える側の ID は aliases（別名）として持たせ、その ID で保存したお気に入りや共有リンクが切れないようにする。
   // いい部屋ネットは SUUMO と同じく多くの会社の募集が集まるサイトなので、最後に読んで、ほかのサイトに無い部屋だけを足す
   // （前回までに取り込んだ部屋は、あとから SUUMO に載っても、いい部屋ネットの掲載のまま残す）。
+  /** 多くの会社の募集が集まるサイト用: 前回までに取り込んだ部屋の ID と、「ほかのサイトですでに集めた部屋か」 */
+  const unlisted = (source) => {
+    const listed = new Set([...byId.values()].map(crossKey));
+    return { known: new Set(previousOf(source).map((p) => p.id)), isListed: (room) => listed.has(crossKey(room)) };
+  };
   /** 駅を指定して取得するサイトの駅（以前の設定名 housemateStations も読む） */
   const stations = config.stations ?? config.housemateStations ?? [];
   const direct = [
     { id: 'housemate', label: 'ハウスメイト', fetch: (firstSeenOf) => fetchHousemate({ config, stations, areas, log, maxPages, firstSeenOf }) },
     { id: 'droom', label: 'D-ROOM', fetch: (firstSeenOf) => fetchDroom({ config, areas, log, maxPages, firstSeenOf }) },
-    {
-      id: 'eheya',
-      label: 'いい部屋ネット',
-      fetch: (firstSeenOf) => {
-        const listed = new Set([...byId.values()].map(crossKey));
-        const known = new Set(previousOf('eheya').map((p) => p.id));
-        return fetchEheya({ config, stations, areas, log, maxPages, firstSeenOf, known, isListed: (room) => listed.has(crossKey(room)) });
-      },
-    },
+    { id: 'hebel', label: 'ヘーベルメゾン', fetch: (firstSeenOf) => fetchHebel({ config, areas, log, maxPages, firstSeenOf }) },
+    // ここから下は多くの会社の募集が集まるサイト。ほかのサイトに無い部屋だけを足す
+    { id: 'eheya', label: 'いい部屋ネット', fetch: (firstSeenOf) => fetchEheya({ config, stations, areas, log, maxPages, firstSeenOf, ...unlisted('eheya') }) },
+    { id: 'pitat', label: 'ピタットハウス', fetch: (firstSeenOf) => fetchPitat({ config, stations, areas, log, maxPages, firstSeenOf, ...unlisted('pitat') }) },
   ];
   /** 今回取り直していないサイト（一覧が前回のまま）。取得に失敗したサイトも入る */
   const stale = new Set(sources.filter((x) => !run.includes(x)));
@@ -442,12 +461,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
   const dataset = {
     source: 'suumo',
     updatedAt: scanOnly ? previous.updatedAt : new Date().toISOString(),
-    counts: {
-      suumo: all.filter((p) => (p.source ?? 'suumo') === 'suumo').length,
-      droom: all.filter((p) => p.source === 'droom').length,
-      housemate: all.filter((p) => p.source === 'housemate').length,
-      eheya: all.filter((p) => p.source === 'eheya').length,
-    },
+    counts: Object.fromEntries(Object.keys(SOURCE_LABELS).map((s) => [s, all.filter((p) => (p.source ?? 'suumo') === s).length])),
     conditions,
     areas: scanOnly ? previous.areas : scope,
     /** 設備ごとの調査を終えた日時（設備 ID → ISO 形式）。ここにある設備は、アプリで絞り込みに使える */
@@ -492,7 +506,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
 
   // リモート閲覧用に、暗号化して GitHub に置く（fetch.config.json で "publish": true のとき）
   if (canPublish && !scanOnly) {
-    log(`内訳: SUUMO ${dataset.counts.suumo.toLocaleString('ja-JP')} 部屋 / D-ROOM ${dataset.counts.droom.toLocaleString('ja-JP')} 部屋 / ハウスメイト ${dataset.counts.housemate.toLocaleString('ja-JP')} 部屋 / いい部屋ネット ${dataset.counts.eheya.toLocaleString('ja-JP')} 部屋`);
+    log(`内訳: ${Object.entries(SOURCE_LABELS).map(([s, label]) => `${label} ${dataset.counts[s].toLocaleString('ja-JP')} 部屋`).join(' / ')}`);
     await upload();
   }
 

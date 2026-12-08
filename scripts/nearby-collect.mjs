@@ -67,7 +67,7 @@ async function main() {
   }
   const store = await nearbyStore({ dbUrl, keyB64: (await readFile(keyPath, 'utf8')).trim() });
   const favs = await readFavs(store, dbUrl);
-  const extra = process.argv.slice(2).filter((id) => /^[sdhe]\d{1,24}$/.test(id));
+  const extra = process.argv.slice(2).filter((id) => /^(?:[sdheb]\d{1,24}|p[0-9A-Za-z_]{1,32})$/.test(id));
   const { properties } = JSON.parse(await readFile(resolve(ROOT, 'public/data/properties.json'), 'utf8'));
   console.log(`お気に入り ${favs.length} 件${extra.length ? `とほかの部屋 ${extra.length} 件` : ''}の周辺施設を確かめます。`);
   const r = await collect({ favs: [...favs, ...extra], rooms: properties, store, log: (line) => console.log(line) });

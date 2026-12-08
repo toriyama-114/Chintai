@@ -465,7 +465,7 @@ main {
   box-shadow: 0 4px 16px rgba(60, 50, 30, 0.08);
 }
 
-/* 掲載元ごとにカードを薄く色分けする（SUUMO = 緑、D-ROOM = 青、ハウスメイト = 橙、いい部屋ネット = 紫） */
+/* 掲載元ごとにカードを薄く色分けする（SUUMO = 緑、D-ROOM = 青、ハウスメイト = 橙、ヘーベルメゾン = 赤、いい部屋ネット = 紫、ピタットハウス = 黄） */
 .card.suumo {
   background: #f0f8f1;
   border-color: #cde5d1;
@@ -484,6 +484,16 @@ main {
 .card.eheya {
   background: #f6f1fb;
   border-color: #dccdee;
+}
+
+.card.hebel {
+  background: #fcf0f1;
+  border-color: #f0cdd3;
+}
+
+.card.pitat {
+  background: #fbf8e4;
+  border-color: #ebe1a8;
 }
 
 .legend {
@@ -526,6 +536,16 @@ main {
 .legend i.eheya {
   background: #f6f1fb;
   border-color: #b99bdc;
+}
+
+.legend i.hebel {
+  background: #fcf0f1;
+  border-color: #df99a6;
+}
+
+.legend i.pitat {
+  background: #fbf8e4;
+  border-color: #d4c25e;
 }
 
 .card-link {

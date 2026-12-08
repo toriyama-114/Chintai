@@ -127,3 +127,32 @@ describe('いま、ほかのサイトにも載っているか（also）', () => 
     expect(byId.get('d1').also.sort()).toEqual(['housemate', 'suumo']);
   });
 });
+
+describe('まとめるときに、外した側にしか無い情報を足す', () => {
+  const base = { address: '東京都目黒区架空町2', floor: 5, rent: 176000, layout: '2LDK', area: 55.52 };
+  const suumo = (id, extra = {}) => ({ id, source: 'suumo', firstSeen: null, features: [], twoOk: null, structure: null, direction: null, ...base, ...extra });
+  const direct = (id, source, extra = {}) => ({ id, source, firstSeen: null, features: [], twoOk: null, structure: null, direction: null, ...base, ...extra });
+  const collect = (...rooms) => new Map(rooms.map((p) => [p.id, p]));
+
+  it('設備は合わせ、二人入居の可否・構造・向きは残す側に無いときだけ足す', () => {
+    const byId = collect(suumo('s1', { features: ['wash', 'bt'], twoOk: true, structure: '鉄骨', direction: '南' }));
+    mergeDirect(byId, [direct('b1', 'hebel', { features: ['bt', 'reheat'], structure: '重量鉄骨', direction: null })]);
+    expect(byId.get('b1')).toMatchObject({ twoOk: true, structure: '重量鉄骨', direction: '南' });
+    expect(byId.get('b1').features.sort()).toEqual(['bt', 'reheat', 'wash']);
+    // 残す側が分かっている二人入居の可否は上書きしない
+    const other = collect(suumo('s1', { twoOk: true }));
+    mergeDirect(other, [direct('d1', 'droom', { twoOk: false })]);
+    expect(other.get('d1').twoOk).toBe(false);
+  });
+
+  it('相手のサイトを取り直していない回は、前回足した分を引き継ぐ（取り直した回に相手が消えていれば足さない）', () => {
+    const before = direct('b1', 'hebel', { features: ['bt', 'wash'], twoOk: true, aliases: ['s1'], also: ['suumo'] });
+    const fresh = direct('b1', 'hebel', { features: ['bt'] });
+    const kept = collect();
+    mergeDirect(kept, [fresh], { previous: [before], stale: new Set(['suumo']) });
+    expect(kept.get('b1')).toMatchObject({ features: ['bt', 'wash'], twoOk: true, also: ['suumo'] });
+    const reread = collect();
+    mergeDirect(reread, [fresh], { previous: [before] });
+    expect(reread.get('b1')).toMatchObject({ features: ['bt'], twoOk: null, also: [] });
+  });
+});

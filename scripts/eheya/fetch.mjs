@@ -8,12 +8,12 @@
 //   同じ部屋を複数の会社が載せていることも多いので、それも 1 件にまとめる。
 // - 残った部屋の詳細ページ（交通・設備・二人入居の可否・構造・向き）を読む。1 回に読む件数には上限があり、
 //   あふれた分は次の回に読む。一度読んだ詳細は public/data/eheya-details.json に保存して使い回す。
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matchesConfig } from '../droom/fetch.mjs';
 import { nearestIsOneOf, resolveStations } from '../housemate/fetch.mjs';
-import { BlockedError, NotFoundError, createClient } from '../suumo/client.mjs';
+import { attachDetails } from '../lib/details.mjs';
+import { createClient } from '../suumo/client.mjs';
 import { parseEheyaDetail, parseEheyaList, parseEheyaStations } from './parse.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -23,8 +23,6 @@ const ORIGIN = 'https://www.eheya.net';
 const SAFETY_PAGES = 60;
 /** 1 回の取得で読む詳細ページの数の上限（既定）。fetch.config.json の eheyaDetailsPerRun で変えられる */
 const DETAILS_PER_RUN = 300;
-/** 保存した詳細を使い回す日数。過ぎたら取り直す */
-const DETAIL_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** サイトの検索で選べる賃料（円）と面積（㎡）。これ以外の値は受け付けられない */
 const PRICES = [
@@ -85,14 +83,6 @@ export function buildEheyaListPath(stationCode, config, page = 1) {
   for (const f of config.features ?? []) if (FEATURE_PARAMS[f]) q.set(FEATURE_PARAMS[f], '1');
   const query = q.toString();
   return `/tokyo/station/${stationCode}/search/${query ? `?${query}` : ''}`;
-}
-
-async function readJson(path, fallback) {
-  try {
-    return JSON.parse(await readFile(path, 'utf8'));
-  } catch {
-    return fallback;
-  }
 }
 
 /** 「東京都目黒区架空町2」→「目黒区」 */
@@ -182,10 +172,6 @@ export async function fetchEheya({ config, stations: names = [], areas, firstSee
     return [];
   }
   const client = createClient({ origin: ORIGIN, site: 'いい部屋ネット', delayMs: Math.max(2000, config.delayMs ?? 3000), log });
-  const saved = await readJson(DETAILS_PATH, {});
-  const details = saved.details ?? {};
-  /** 検索結果で見つけたが、まだ詳細を読めていない部屋（ID → 初めて見つけた日）。読めた回に、その日付で載せる */
-  const waiting = saved.waiting ?? {};
 
   const table = parseEheyaStations(await client.get('/tokyo/line/'));
   if (!table.length) throw new Error('駅の一覧を読み取れませんでした（ページの作りが変わった可能性があります）。');
@@ -221,60 +207,15 @@ export async function fetchEheya({ config, stations: names = [], areas, firstSee
   );
 
   // 2. 詳細を付ける。保存済みで、賃料が変わっていなければ使い回す。新しく読むのは 1 回の上限まで
-  const limit = Math.max(0, config.eheyaDetailsPerRun ?? DETAILS_PER_RUN);
-  const now = Date.now();
-  const keptDetails = {};
-  const keptWaiting = {};
-  const out = [];
-  let fetched = 0;
-  let skipped = 0;
-  let far = 0;
-  let blocked = null;
-  for (const room of picked) {
-    const firstSeen = room.id in waiting ? waiting[room.id] : firstSeenOf(room.id, room);
-    let detail = details[room.id];
-    const fresh = detail && detail.rent === room.rent && now - Date.parse(detail.fetchedAt) < DETAIL_MAX_AGE_MS;
-    if (!fresh && fetched < limit && !blocked) {
-      try {
-        const parsed = parseEheyaDetail(await client.get(new URL(room.url).pathname));
-        fetched++;
-        if (fetched % 50 === 0) log(`いい部屋ネット: 詳細を ${fetched} 件取得しました。`);
-        if (!parsed) {
-          skipped++;
-          continue;
-        }
-        detail = { ...parsed, rent: room.rent, fetchedAt: new Date().toISOString() };
-      } catch (err) {
-        if (err instanceof BlockedError) {
-          // アクセスを断られたら、そこでやめる（ここまでに読めた分と、保存済みの分は使う）
-          blocked = err;
-        } else {
-          // 募集が終わったばかりの部屋など。詳細が無いと設備や二人入居の可否が分からないので、その部屋は載せない
-          skipped++;
-          if (!(err instanceof NotFoundError)) log(`いい部屋ネット: ${room.name} の詳細を取得できませんでした（${err?.message ?? err}）。`);
-          continue;
-        }
-      }
-    }
-    if (!detail) {
-      // まだ詳細を読めていない部屋。次の回に読む
-      keptWaiting[room.id] = firstSeen;
-      continue;
-    }
-    keptDetails[room.id] = detail;
-    const property = toEheyaProperty(room, detail, config, firstSeen);
-    if (property && !nearestIsOneOf(property.access, names)) far++;
-    else if (property) out.push(property);
-  }
-
-  // 3. いま掲載されている部屋の分だけ、詳細の保存を残す
-  await mkdir(dirname(DETAILS_PATH), { recursive: true });
-  await writeFile(DETAILS_PATH, JSON.stringify({ details: keptDetails, waiting: keptWaiting }));
-  const left = Object.keys(keptWaiting).length;
-  log(
-    `いい部屋ネット: ${out.length} 部屋（詳細の新規取得 ${fetched} 件、取得できず除外 ${skipped} 件${far ? `、最寄り駅が別の駅の ${far} 部屋は除外` : ''}` +
-      `${left ? `、詳細をまだ読めていない ${left} 部屋は次の回に読みます` : ''}）。`,
-  );
-  if (blocked) log(`いい部屋ネット: 詳細の取得を途中でやめました: ${blocked.message}`);
-  return out;
+  return attachDetails({
+    rooms: picked,
+    path: DETAILS_PATH,
+    limit: config.eheyaDetailsPerRun ?? DETAILS_PER_RUN,
+    label: 'いい部屋ネット',
+    log,
+    read: async (room) => parseEheyaDetail(await client.get(new URL(room.url).pathname)),
+    build: (room, detail, firstSeen) => toEheyaProperty(room, detail, config, firstSeen),
+    firstSeenOf,
+    keep: (p) => nearestIsOneOf(p.access, names),
+  });
 }

@@ -116,6 +116,10 @@ describe('D-ROOM の項目ごとの解析', () => {
     expect(normalizeAddress(' 東京都 江戸川区東葛西２丁目 3-12 ')).toBe('東京都江戸川区東葛西2');
     expect(normalizeAddress('東京都足立区架空1-2-3')).toBe('東京都足立区架空1');
     expect(normalizeAddress('東京都江戸川区東葛西')).toBe('東京都江戸川区東葛西');
+    // 丁目の無い町の番地は外す（SUUMO は町名だけで載せる）。全角のマイナス記号でつないだ番地も
+    expect(normalizeAddress('東京都江戸川区架空町１２２６−１')).toBe('東京都江戸川区架空町');
+    expect(normalizeAddress('東京都北区架空町715')).toBe('東京都北区架空町');
+    expect(normalizeAddress('東京都足立区架空２−３−１２０')).toBe('東京都足立区架空2');
   });
 });
 

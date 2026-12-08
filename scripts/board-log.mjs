@@ -72,7 +72,7 @@ export const FEATURES = {
   nokey: '礼金なし',
 };
 
-const SOURCES = { suumo: 'SUUMO', droom: 'D-ROOM', housemate: 'ハウスメイト', eheya: 'いい部屋ネット' };
+const SOURCES = { suumo: 'SUUMO', droom: 'D-ROOM', housemate: 'ハウスメイト', hebel: 'ヘーベルメゾン', eheya: 'いい部屋ネット', pitat: 'ピタットハウス' };
 
 const commute = (v) => {
   const [station, max] = v.split('~');

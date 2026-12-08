@@ -95,7 +95,7 @@ export function parseEheyaList(html) {
   return { rooms, buildings: (result.buildings ?? []).length, total: totalCount, more: offset + limit < totalCount };
 }
 
-// 詳細ページの設備（propertyFeatures の label）の語句 → アプリのこだわり条件 ID
+// 設備の語句 → アプリのこだわり条件 ID（いい部屋ネット・ヘーベルメゾン・ピタットハウスの設備欄で共通に使う）
 const FEATURE_WORDS = [
   ['bt', /バス・?トイレ別/],
   ['wash', /室内洗濯機置場/],
@@ -104,28 +104,34 @@ const FEATURE_WORDS = [
   ['reheat', /追い?焚|追いだき/],
   ['ac', /エアコン/],
   ['corner', /角部屋|角住戸/],
-  ['stove2', /コンロ[2-4]口|[2-4]口(?:ガス)?コンロ/],
+  ['stove2', /コンロ\(?[2-4]口|[2-4]口(?:ガス)?コンロ/],
   ['gas', /ガスコンロ/],
   ['ih', /IH/],
   ['sysk', /システムキッチン/],
   ['counter', /カウンターキッチン|対面(?:式)?キッチン/],
   ['washlet', /温水洗浄便座/],
   ['dryer', /浴室乾燥/],
-  ['monitor', /TV付インターホン|TVモニタ|モニター?付(?:き)?(?:インターホン|ドアホン)/],
+  ['monitor', /TV付インターホン|TVモニタ|モニター?付(?:き)?(?:インターホン|ドアホン)|テレビドア(?:フォン|ホン)|TVドア(?:フォン|ホン)/],
   ['camera', /防犯カメラ/],
   ['floor', /フローリング/],
   ['wic', /ウォークインクロ/],
   ['heat', /床暖房/],
   ['balcony', /バルコニー|ベランダ/],
-  ['net', /インターネット(?:使用料)?無料|ネット無料/],
+  ['net', /インターネット(?:使用料)?無料|ネット無料|無料インターネット|無料Wi-?Fi/i],
   ['citygas', /都市ガス/],
   ['box', /宅配ボックス|宅配BOX/],
   ['ev', /エレベーター/],
   ['bike', /駐輪場|自転車置場/],
-  ['pet', /ペット(?:可|相談)/],
+  ['pet', /ペット(?:可|相談|共生)/],
   ['music', /楽器(?:可|相談)/],
   ['share', /ルームシェア(?:可|相談)/],
 ];
+
+/** 設備欄の文 → 当てはまるこだわり条件 ID の配列 */
+export function featuresFromText(text) {
+  const t = toHalf(text ?? '');
+  return FEATURE_WORDS.filter(([, re]) => re.test(t)).map(([id]) => id);
+}
 
 /** データの真偽値の項目 → こだわり条件 ID（設備の語句に出てこなくても「ある」と分かるもの） */
 const FLAGS = { isSeparatedBathAndToilet: 'bt', isAutolock: 'al', isParking: 'park', isWashingMachinePlace: 'wash', isAirConditioner: 'ac', isFreeWashRoom: 'sink', isFreeInternet: 'net', isPet: 'pet', isMoveInStatusAvailable: 'now' };
@@ -162,7 +168,7 @@ export function parseEheyaDetail(html) {
   const p = pageProps(html).property;
   if (!p?.propertyFullId) return null;
   const labels = toHalf((p.propertyFeatures ?? []).map((f) => f.label ?? '').join('、'));
-  const features = new Set(FEATURE_WORDS.filter(([, re]) => re.test(labels)).map(([id]) => id));
+  const features = new Set(featuresFromText(labels));
   for (const [flag, id] of Object.entries(FLAGS)) if (p[flag] === true) features.add(id);
   const dir = direction(p.windowDirection);
   if (dir?.includes('南')) features.add('south');
