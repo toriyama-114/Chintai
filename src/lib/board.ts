@@ -1,12 +1,13 @@
-// 共有ボード: お気に入りと検索条件を Firebase Realtime Database に保存し、鍵を持つ端末のあいだで共有する。
+// 共有ボード: お気に入り・内見予定と検索条件を Firebase Realtime Database に保存し、鍵を持つ端末のあいだで共有する。
 //
 // - どのボードを使うかは鍵から決まる（鍵付きリンクを開いた端末は、自動的に同じボードを見る）。
 // - 保存する値は鍵で暗号化し、お気に入りの物件 ID も鍵と混ぜたハッシュにする。
 //   データベース側には、誰のどんな条件・どの物件かは分からない。
-// - お気に入りは 1 件ずつ別の場所に書くので、ふたりが同時に追加しても上書きし合わない。
+// - お気に入りと内見予定は 1 件ずつ別の場所に書くので、ふたりが同時に追加しても上書きし合わない。
 //
 // データベース上の形:
 //   /boards/<ボードID>/favs/<物件IDのハッシュ> = 暗号化した { id, at }
+//   /boards/<ボードID>/visits/<物件IDのハッシュ> = 暗号化した { id, at }（内見予定。お気に入りとは別の印）
 //   /boards/<ボードID>/cond                    = 暗号化した { q, at }（q は URL のクエリ文字列）
 //   /boards/<ボードID>/hist/<履歴ID>           = 暗号化した { q, at }（その時刻に保存された検索条件）
 //   /boards/<ボードID>/saved/<ID>              = 暗号化した { name, q, at }（名前を付けて保存した検索条件。自分で消すまで残る）
@@ -35,6 +36,8 @@ export interface SavedCond {
 export interface BoardState {
   /** お気に入りの物件 ID（新しく追加した順） */
   favs: string[];
+  /** 内見予定の物件 ID（新しく付けた順） */
+  visits: string[];
   /** 最後に保存された検索条件（URL のクエリ文字列）。まだ無ければ null */
   cond: string | null;
   /** cond が保存された時刻。無ければ null */
@@ -48,6 +51,7 @@ export interface BoardState {
 export interface BoardClient {
   load(): Promise<BoardState>;
   setFav(id: string, on: boolean): Promise<void>;
+  setVisit(id: string, on: boolean): Promise<void>;
   saveCond(query: string, at?: number): Promise<void>;
   saveHist(id: string, query: string, at: number): Promise<void>;
   removeHist(id: string): Promise<void>;
@@ -160,15 +164,22 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
       if (!res.ok) throw new Error(`board read failed: ${res.status}`);
       const data = (await res.json()) as {
         favs?: Record<string, unknown>;
+        visits?: Record<string, unknown>;
         cond?: unknown;
         hist?: Record<string, unknown>;
         saved?: Record<string, unknown>;
       } | null;
-      const entries = await Promise.all(Object.values(data?.favs ?? {}).map((v) => open<{ id: string; at: number }>(v)));
-      const favs = entries
-        .filter((e): e is { id: string; at: number } => e !== null && typeof e.id === 'string')
-        .sort((a, b) => b.at - a.at)
-        .map((e) => e.id);
+      // 物件 ID のリスト（お気に入り・内見予定）。新しく付けた順
+      const roomIds = async (list: Record<string, unknown> | undefined) => {
+        const entries = await Promise.all(Object.values(list ?? {}).map((v) => open<{ id: string; at: number }>(v)));
+        const ids = entries
+          .filter((e): e is { id: string; at: number } => e !== null && typeof e.id === 'string')
+          .sort((a, b) => b.at - a.at)
+          .map((e) => e.id);
+        return [...new Set(ids)];
+      };
+      const favs = await roomIds(data?.favs);
+      const visits = await roomIds(data?.visits);
       const cond = await open<{ q: string; at?: number }>(data?.cond);
       const hasCond = cond !== null && typeof cond.q === 'string';
       const hist = (
@@ -194,7 +205,8 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
         .filter((e): e is SavedCond => e !== null)
         .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
       return {
-        favs: [...new Set(favs)],
+        favs,
+        visits,
         cond: hasCond ? unpack(cond.q) : null,
         condAt: hasCond && typeof cond.at === 'number' ? cond.at : null,
         hist,
@@ -205,6 +217,11 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
     async setFav(id, on) {
       const key = (await digest(`fav:${id}:`)).slice(0, 24);
       await put(`/favs/${key}`, on ? await seal({ id, at: Date.now() }) : null);
+    },
+
+    async setVisit(id, on) {
+      const key = (await digest(`visit:${id}:`)).slice(0, 24);
+      await put(`/visits/${key}`, on ? await seal({ id, at: Date.now() }) : null);
     },
 
     async saveCond(query, at = Date.now()) {

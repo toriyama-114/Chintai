@@ -11,6 +11,11 @@
             ".validate": "$fav.matches(/^[0-9a-f]{24}$/) && newData.isString() && newData.val().length < 400"
           }
         },
+        "visits": {
+          "$visit": {
+            ".validate": "$visit.matches(/^[0-9a-f]{24}$/) && newData.isString() && newData.val().length < 400"
+          }
+        },
         "cond": {
           ".validate": "newData.isString() && newData.val().length < 4000"
         },

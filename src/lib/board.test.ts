@@ -8,7 +8,7 @@ describe('共有ボード', () => {
     const mine = await createBoard(URL_BASE, KEY_A, db.fetchFn);
     const partner = await createBoard(URL_BASE, KEY_A, db.fetchFn);
 
-    expect(await partner.load()).toEqual({ favs: [], cond: null, condAt: null, hist: [], saved: [] });
+    expect(await partner.load()).toEqual({ favs: [], visits: [], cond: null, condAt: null, hist: [], saved: [] });
 
     await mine.setFav('s000000000101', true);
     await new Promise((r) => setTimeout(r, 5));
@@ -20,6 +20,28 @@ describe('共有ボード', () => {
 
     await partner.setFav('s000000000101', false);
     expect((await mine.load()).favs).toEqual(['s000000000202']);
+  });
+
+  it('内見予定はお気に入りとは別に保存され、2 台で共有される', async () => {
+    const db = fakeDatabase();
+    const mine = await createBoard(URL_BASE, KEY_A, db.fetchFn);
+    const partner = await createBoard(URL_BASE, KEY_A, db.fetchFn);
+
+    await mine.setFav('s1', true);
+    await mine.setVisit('s1', true);
+    await new Promise((r) => setTimeout(r, 5));
+    // お気に入りに入れていない部屋にも付けられる
+    await partner.setVisit('s2', true);
+    expect(await mine.load()).toMatchObject({ favs: ['s1'], visits: ['s2', 's1'] });
+
+    // 内見予定を外しても、お気に入りはそのまま（逆も同じ）
+    await partner.setVisit('s1', false);
+    await partner.setFav('s2', true);
+    expect(await mine.load()).toMatchObject({ favs: ['s2', 's1'], visits: ['s2'] });
+
+    // パスは /boards/<32 桁>/visits/<24 桁> の形で、物件 ID は読める形では残らない
+    expect(db.writes()).toContainEqual(expect.stringMatching(/^PUT \/boards\/[0-9a-f]{32}\/visits\/[0-9a-f]{24}$/));
+    expect(JSON.stringify(db.root)).not.toContain('s2');
   });
 
   it('ふたりが同時に別の物件を追加しても、どちらも残る', async () => {
@@ -36,7 +58,7 @@ describe('共有ボード', () => {
     const other = await createBoard(URL_BASE, KEY_B, db.fetchFn);
     await mine.setFav('s1', true);
     await mine.saveCond('rh=18');
-    expect(await other.load()).toEqual({ favs: [], cond: null, condAt: null, hist: [], saved: [] });
+    expect(await other.load()).toEqual({ favs: [], visits: [], cond: null, condAt: null, hist: [], saved: [] });
     expect(Object.keys(db.root.boards as object)).toHaveLength(1);
   });
 
@@ -63,7 +85,7 @@ describe('共有ボード', () => {
     boards[id].favs.broken = 'not-a-valid-value';
     boards[id].favs.number = 12345;
     boards[id].cond = 'also-broken';
-    expect(await board.load()).toEqual({ favs: ['s1'], cond: null, condAt: null, hist: [], saved: [] });
+    expect(await board.load()).toEqual({ favs: ['s1'], visits: [], cond: null, condAt: null, hist: [], saved: [] });
   });
 
   it('保存先がエラーを返したら例外にする', async () => {

@@ -40,7 +40,7 @@ export function fakeDatabase() {
     const str = (max: number) => typeof value === 'string' && value.length < max;
     // AI評価の保存先（/reviews/…）
     if (top === 'reviews') return kind === 'saved' && /^[0-9a-f]{24}$/.test(child ?? '') && str(100000);
-    if (kind === 'favs') return /^[0-9a-f]{24}$/.test(child ?? '') && str(400);
+    if (kind === 'favs' || kind === 'visits') return /^[0-9a-f]{24}$/.test(child ?? '') && str(400);
     if (kind === 'cond') return child === undefined && str(4000);
     if (kind === 'hist' || kind === 'saved') return /^[0-9a-z]{20}$/.test(child ?? '') && str(4000);
     return false;

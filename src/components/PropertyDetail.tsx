@@ -29,9 +29,12 @@ interface Props {
   onOpenRoom: (id: string) => void;
   c: Conditions;
   fav: boolean;
+  /** 内見予定の印が付いているか（お気に入りとは別の印） */
+  visit: boolean;
   /** 周辺施設の一覧を出すか（お気に入りと、ドラフトに出ている部屋。どちらも自動で調べてある） */
   nearby?: boolean;
   onFav: () => void;
+  onVisit: () => void;
   onShare: () => void;
   onPickCommute: (who: Who) => void;
   onClose: () => void;
@@ -60,7 +63,7 @@ function listedLabel(p: Property): string | null {
   return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
 }
 
-export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, onFav, onShare, onPickCommute, onClose }: Props) {
+export function PropertyDetail({ p, listings, onOpenRoom, c, fav, visit, nearby = fav, onFav, onVisit, onShare, onPickCommute, onClose }: Props) {
   const hit = annotate(p, c);
   const cost = initialCost(p);
   const state = useDetail(p);
@@ -132,9 +135,13 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, 
             <Icon name="heart" filled={fav} />
             {fav ? '保存済み' : 'お気に入り'}
           </button>
+          <button type="button" className={visit ? 'btn ghost visit-btn on' : 'btn ghost visit-btn'} aria-pressed={visit} onClick={onVisit}>
+            <Icon name={visit ? 'calendar-check' : 'calendar'} />
+            内見予定
+          </button>
           <button type="button" className="btn primary" onClick={onShare}>
             <Icon name="share" />
-            この部屋を共有
+            共有
           </button>
         </div>
       }

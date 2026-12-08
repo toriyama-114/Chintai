@@ -78,13 +78,16 @@ interface Props {
   c: Conditions;
   href: string;
   fav: boolean;
+  /** 内見予定の印が付いているか（お気に入りとは別の印） */
+  visit: boolean;
   /** 会社までの通勤時間を出すか（お気に入りとドラフトの一覧と、会社まで近い順に並べたとき） */
   office?: boolean;
   onFav: () => void;
+  onVisit: () => void;
   onOpen: () => void;
 }
 
-export function PropertyCard({ hit, c, href, fav, office = false, onFav, onOpen }: Props) {
+export function PropertyCard({ hit, c, href, fav, visit, office = false, onFav, onVisit, onOpen }: Props) {
   const p = hit.p;
 
   return (
@@ -124,6 +127,7 @@ export function PropertyCard({ hit, c, href, fav, office = false, onFav, onOpen 
           </p>
           <CommuteBadges hit={hit} c={c} office={office} />
           <ul className="tags">
+            {visit && <li className="visit">内見予定</li>}
             {p.twoOk === true && <li className="two">二人入居可</li>}
             {p.twoOk === false && <li className="no">二人入居不可</li>}
             {p.source !== 'suumo' && <li className="src">{SOURCE_LABEL[p.source]}</li>}
@@ -141,6 +145,16 @@ export function PropertyCard({ hit, c, href, fav, office = false, onFav, onOpen 
         onClick={onFav}
       >
         <Icon name="heart" size={22} filled={fav} />
+      </button>
+      <button
+        type="button"
+        className={visit ? 'visit-mark on' : 'visit-mark'}
+        aria-pressed={visit}
+        aria-label={visit ? `${p.name}の内見予定を外す` : `${p.name}を内見予定に入れる`}
+        title={visit ? '内見予定を外す' : '内見予定に入れる'}
+        onClick={onVisit}
+      >
+        <Icon name={visit ? 'calendar-check' : 'calendar'} size={21} />
       </button>
     </article>
   );

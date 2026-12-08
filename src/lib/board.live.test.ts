@@ -79,6 +79,10 @@ describe.skipIf(!live)('実際の保存先での確認（テスト用のボー�
     const ok = async (path: string, value: unknown) => (await put(`${base}${path}.json`, value)).status;
     expect(await ok(`/hist/${histId(Date.now())}`, 'x'.repeat(100))).toBe(200);
     expect(await ok('/cond', 'x'.repeat(3999))).toBe(200);
+    // 内見予定（お気に入りと同じ形）
+    expect(await ok(`/visits/${'a'.repeat(24)}`, 'x'.repeat(100))).toBe(200);
+    expect(await ok('/visits/short', 'x')).toBe(401);
+    expect(await ok(`/visits/${'a'.repeat(24)}`, 'x'.repeat(400))).toBe(401);
     expect(await ok(`/saved/${histId(Date.now())}`, 'x'.repeat(100))).toBe(200);
     expect(await ok('/saved/short', 'x')).toBe(401);
     // 形の違う ID・大きすぎる値・文字列以外・決めていない場所は拒否される

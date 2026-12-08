@@ -33,7 +33,7 @@ import { SavedSheet } from './components/SavedSheet';
 import { ReviewBatch } from './components/ReviewBatch';
 import { board, initialBoard } from './lib/board';
 import { createCondSync } from './lib/cond-sync';
-import { useFavorites } from './lib/favorites';
+import { useFavorites, useVisits } from './lib/favorites';
 import { useNearbyCollector } from './lib/nearby-collect';
 import { useSavedConds } from './lib/saved';
 import { DRAFT_DAYS, draftRoomIds, findDrafts, useDraftSkips } from './lib/drafts';
@@ -167,6 +167,9 @@ export default function App() {
     });
   });
   const favs = useFavorites(setToast, sync?.refresh);
+  const visits = useVisits(setToast, sync?.refresh);
+  /** お気に入りの画面で、お気に入りと内見予定のどちらを出すか */
+  const [favTab, setFavTab] = useState<'fav' | 'visit'>('fav');
   const saved = useSavedConds(setToast);
   const isDesktop = useMedia('(min-width: 960px)');
   const closing = useRef(false);
@@ -254,6 +257,7 @@ export default function App() {
   // 別のサイトの同じ部屋とまとめられて ID が変わった物件も、同じお気に入りとして扱うため。
   const currentId = useCallback((id: string) => data.byId.get(id)?.id ?? id, [data]);
   const favIds = useMemo(() => [...new Set(favs.ids.map(currentId))], [favs.ids, currentId]);
+  const visitIds = useMemo(() => [...new Set(visits.ids.map(currentId))], [visits.ids, currentId]);
 
   // ドラフト: お気に入りに似た条件の新着物件（lib/drafts.ts）
   const draftSkips = useDraftSkips();
@@ -278,13 +282,13 @@ export default function App() {
   const list = useMemo(
     () =>
       view === 'search' ? hits
-      : view === 'fav' ? listOf(favIds)
+      : view === 'fav' ? listOf(favTab === 'visit' ? visitIds : favIds)
       : view === 'draft' ? drafts.map((m) => annotate(m.p, cond))
       : listOf(sharedIds.map(currentId)),
-    [view, hits, listOf, favIds, drafts, cond, sharedIds, currentId],
+    [view, hits, listOf, favIds, favTab, visitIds, drafts, cond, sharedIds, currentId],
   );
 
-  const resetKey = `${view}|${toParams(cond).toString()}`;
+  const resetKey = `${view}|${favTab}|${toParams(cond).toString()}`;
   useEffect(() => setLimit(PAGE), [resetKey]);
 
   const change = useCallback((next: Conditions) => setCond(normalize(next)), []);
@@ -362,12 +366,23 @@ export default function App() {
     favs.toggle(id);
   };
 
+  const toggleVisit = (id: string) => {
+    // 古い ID で保存されている分も含めて外す
+    const stored = visits.ids.filter((x) => currentId(x) === id);
+    if (stored.length) {
+      visits.removeMany(stored);
+      return;
+    }
+    setToast('内見予定に入れました');
+    visits.toggle(id);
+  };
+
   const shareCurrent = () => {
     if (view === 'search' || view === 'map') open({ t: 'share', kind: 'search' });
     else if (view === 'fav') {
-      const ids = favIds.filter((id) => data.byId.has(id));
+      const ids = (favTab === 'visit' ? visitIds : favIds).filter((id) => data.byId.has(id));
       if (ids.length) open({ t: 'share', kind: 'list', ids });
-      else setToast('お気に入りに追加した部屋をまとめて共有できます');
+      else setToast(favTab === 'visit' ? '内見予定の部屋をまとめて共有できます' : 'お気に入りに追加した部屋をまとめて共有できます');
     } else if (view === 'draft') {
       if (drafts.length) open({ t: 'share', kind: 'list', ids: drafts.map((m) => m.p.id) });
       else setToast('ドラフトに入った部屋をまとめて共有できます');
@@ -421,6 +436,9 @@ export default function App() {
   const unsavedShared = [...new Set(sharedIds.map(currentId))].filter((id) => !favIds.includes(id));
   // お気に入りのうち、募集が終わるなどして今のデータに無いもの
   const goneFavs = favs.ids.filter((id) => !data.byId.has(id));
+  const goneVisits = visits.ids.filter((id) => !data.byId.has(id));
+  /** お気に入りの画面でいま出しているリスト（お気に入りか内見予定） */
+  const favList = favTab === 'visit' ? { gone: goneVisits, remove: visits.removeMany } : { gone: goneFavs, remove: favs.removeMany };
   const cutNote = truncationNote(data.scope);
   /** いまのデータに入っている掲載元（決まった順） */
   const sources = useMemo(() => {
@@ -534,16 +552,26 @@ export default function App() {
                   ? 'ふたりで共有しているリストです。どちらかが追加・削除すると、もう一方にも反映されます。'
                   : 'この端末に保存されています。リストごとパートナーに共有できます。'}
               </p>
+              <div className="seg fav-tabs" role="tablist" aria-label="出すリスト">
+                <button type="button" role="tab" aria-selected={favTab === 'fav'} className={favTab === 'fav' ? 'on' : ''} onClick={() => setFavTab('fav')}>
+                  <Icon name="heart" size={16} filled={favTab === 'fav'} />
+                  お気に入り {favIds.length}
+                </button>
+                <button type="button" role="tab" aria-selected={favTab === 'visit'} className={favTab === 'visit' ? 'on' : ''} onClick={() => setFavTab('visit')}>
+                  <Icon name={favTab === 'visit' ? 'calendar-check' : 'calendar'} size={16} />
+                  内見予定 {visitIds.length}
+                </button>
+              </div>
               {list.length > 0 && (
                 <button type="button" className="btn primary small" onClick={shareCurrent}>
                   <Icon name="share" size={18} />
                   このリストを共有
                 </button>
               )}
-              {goneFavs.length > 0 && (
+              {favList.gone.length > 0 && (
                 <p className="gone-note">
-                  {goneFavs.length}件は募集が終わったか、取得範囲から外れたため表示できません。
-                  <button type="button" className="link-btn" onClick={() => favs.removeMany(goneFavs)}>
+                  {favList.gone.length}件は募集が終わったか、取得範囲から外れたため表示できません。
+                  <button type="button" className="link-btn" onClick={() => favList.remove(favList.gone)}>
                     リストから外す
                   </button>
                 </p>
@@ -679,6 +707,15 @@ export default function App() {
                       </button>
                     )}
                   </div>
+                ) : view === 'fav' && favTab === 'visit' ? (
+                  <div className="empty">
+                    <h2>内見予定の部屋はまだありません</h2>
+                    <p>部屋のカードや詳細にあるカレンダーのボタンを押すと、ここに入ります。お気に入りに入れていない部屋にも付けられます。</p>
+                    <button type="button" className="btn ghost small" onClick={() => setFavTab('fav')}>
+                      <Icon name="heart" size={18} />
+                      お気に入りを見る
+                    </button>
+                  </div>
                 ) : (
                   <div className="empty">
                     <h2>お気に入りはまだありません</h2>
@@ -700,8 +737,10 @@ export default function App() {
                           c={cond}
                           href={buildUrl(linkCond, { view: 'search', ids: [], room: h.p.id })}
                           fav={favIds.includes(h.p.id)}
+                          visit={visitIds.includes(h.p.id)}
                           office={view === 'fav' || view === 'draft' || cond.sort === 'office'}
                           onFav={() => toggleFav(h.p.id)}
+                          onVisit={() => toggleVisit(h.p.id)}
                           onOpen={() => open({ t: 'room', id: h.p.id })}
                         />
                       );
@@ -792,8 +831,10 @@ export default function App() {
                 onOpenRoom={(id) => open({ t: 'room', id })}
                 c={cond}
                 fav={favIds.includes(p.id)}
+                visit={visitIds.includes(p.id)}
                 nearby={favIds.includes(p.id) || draftRoomSet.has(p.id)}
                 onFav={() => toggleFav(p.id)}
+                onVisit={() => toggleVisit(p.id)}
                 onShare={() => open({ t: 'share', kind: 'room', id: p.id })}
                 onPickCommute={(who) => open({ t: 'commute', who })}
                 onClose={close}

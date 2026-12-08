@@ -832,6 +832,34 @@ main {
   transform: scale(0.88);
 }
 
+/* 内見予定の印（お気に入りの ♡ の下） */
+.visit-mark {
+  position: absolute;
+  top: 46px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #b9b2a8;
+}
+
+.visit-mark.on {
+  color: #1f7a6d;
+}
+
+.visit-mark:active {
+  transform: scale(0.88);
+}
+
+.tags li.visit {
+  border-color: transparent;
+  background: #dff3ee;
+  color: #1f7a6d;
+  font-weight: 700;
+}
+
 /* ---- ボタン ---- */
 
 .btn {
@@ -3100,8 +3128,21 @@ h4 {
 
 .detail-actions {
   display: grid;
-  grid-template-columns: 1fr 1.3fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: 8px;
+}
+
+/* 3 つ並ぶので、スマホでも文字が折り返さないように詰める */
+.detail-actions .btn {
+  gap: 4px;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+.visit-btn.on {
+  border-color: #a9dccf;
+  background: #ecf8f4;
+  color: #1f7a6d;
 }
 
 .fav-btn.on {
