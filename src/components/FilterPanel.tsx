@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { dataset } from '../data/dataset';
-import { COST_FEATURES, FEATURE_GROUPS, FEATURE_LABEL } from '../data/properties';
+import { COST_FEATURES, FEATURE_GROUPS, FEATURE_LABEL, SOURCE_LABEL } from '../data/properties';
 import {
   AGE_STEPS,
   AREA_STEPS,
@@ -8,6 +8,7 @@ import {
   LAYOUT_OPTIONS,
   NEW_STEPS,
   RENT_STEPS,
+  SOURCE_OPTIONS,
   STRUCT_OPTIONS,
   TYPE_OPTIONS,
   WALK_STEPS,
@@ -117,7 +118,14 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
   const others = groups.slice(1);
   const otherIds = others.flatMap((g) => g.items.map(([id]) => id));
   const fixed = scope?.conditions.features ?? [];
-  const hasDroom = dataset().properties.some((p) => p.source === 'droom');
+  // データに入っている掲載元（2 つ以上あるときだけ、掲載元で絞り込めるようにする）
+  const data = dataset();
+  const sources = useMemo(() => {
+    const present = new Set(data.properties.map((p) => p.source));
+    return SOURCE_OPTIONS.filter((s) => present.has(s));
+  }, [data]);
+  const hasDroom = sources.includes('droom');
+  const otherSites = sources.filter((s) => s !== 'suumo').map((s) => SOURCE_LABEL[s]);
   // 調べる予定の設備のうち、まだ取得が終わっていないものがある
   const pendingScan = caps.pending.size > 0;
   // 準備中の条件があるうちは、選んでもらいやすいように最初からすべて見せる
@@ -289,6 +297,31 @@ export function FilterPanel({ c, onChange, onPickCommute, onPickLocation, onHist
           <input type="checkbox" className="switch" checked={c.twoOnly} onChange={(e) => set({ twoOnly: e.target.checked })} />
         </label>
       </section>
+
+      {sources.length > 1 && (
+        <section className="fsec" id="sec-source">
+          <h3>掲載元</h3>
+          <div className="chips">
+            <Chip on={c.sources.length === 0} onClick={() => set({ sources: [] })}>
+              指定なし
+            </Chip>
+            {sources.map((s) => (
+              <Chip key={s} on={c.sources.includes(s)} onClick={() => set({ sources: toggled(c.sources, s) })}>
+                {SOURCE_LABEL[s]}
+              </Chip>
+            ))}
+          </div>
+          {sources.includes('suumo') && otherSites.length > 0 && (
+            <label className="switch-row source-only">
+              <span>
+                <b>SUUMO に載っていない部屋だけ</b>
+                <small>{otherSites.join('・')}にしか無い部屋に絞り込みます</small>
+              </span>
+              <input type="checkbox" className="switch" checked={c.offSuumo} onChange={(e) => set({ offSuumo: e.target.checked })} />
+            </label>
+          )}
+        </section>
+      )}
 
       <section className="fsec" id="sec-features">
         <h3>こだわり条件</h3>

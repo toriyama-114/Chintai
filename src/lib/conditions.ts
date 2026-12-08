@@ -1,7 +1,7 @@
 // 検索条件: 型・既定値・URL との相互変換・絞り込み・並び替え。
 // 条件はすべて URL のクエリに載るので、URL を送るだけで同じ検索結果を共有できる。
 import { dataset } from '../data/dataset';
-import { COST_FEATURES, FEATURE_LABEL, type BuildingType, type Layout, type Property } from '../data/properties';
+import { COST_FEATURES, FEATURE_LABEL, SOURCE_LABEL, type BuildingType, type Layout, type Property, type Source } from '../data/properties';
 import { canonicalStation, isStation } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
 import { officeMinutes } from './office';
@@ -35,6 +35,10 @@ export interface Conditions {
   /** 二人入居不可の物件を除く（既定 ON）。可否がまだ分からない物件は残す */
   twoOnly: boolean;
   features: string[];
+  /** 掲載元。空ならすべて */
+  sources: Source[];
+  /** SUUMO に載っていない部屋（D-ROOM・いい部屋ネットなどにしか無い部屋）だけにする */
+  offSuumo: boolean;
   newDays: number | null;
   commuteA: Commute | null;
   commuteB: Commute | null;
@@ -56,6 +60,8 @@ export const DEFAULTS: Conditions = {
   structures: [],
   twoOnly: true,
   features: [],
+  sources: [],
+  offSuumo: false,
   newDays: null,
   commuteA: null,
   commuteB: null,
@@ -108,6 +114,19 @@ export function structGroup(structure: string | null): StructGroup | 'other' | n
   if (/鉄筋|RC/i.test(structure)) return 'rc';
   if (/鉄骨|気泡|ALC/i.test(structure)) return 'steel';
   return 'other';
+}
+
+/** 選べる掲載元（画面に出す順） */
+export const SOURCE_OPTIONS = Object.keys(SOURCE_LABEL) as Source[];
+
+/**
+ * SUUMO にも載っている部屋か。SUUMO の掲載そのものか、SUUMO の同じ部屋をまとめた物件（also に入っている）。
+ * also の無い古いデータでは、まとめられた側の ID（別名）から推し量る。別名は SUUMO の掲載が消えたあとも残るので、
+ * そのときは「以前 SUUMO に載っていた部屋」も SUUMO にある扱いになる。
+ */
+export function isOnSuumo(p: Property): boolean {
+  if (p.source === 'suumo') return true;
+  return p.also ? p.also.includes('suumo') : (p.aliases?.some((id) => id.startsWith('s')) ?? false);
 }
 
 const SORT_KEYS: SortKey[] = ['rec', 'cheap', 'pricey', 'wide', 'newer', 'near', 'office', 'fresh', 'commute', 'fair'];
@@ -210,6 +229,8 @@ function matches(h: Hit, c: Conditions, layoutSet: Set<Layout> | null, structSet
   if (structSet && !structSet.has(structGroup(p.structure))) return false;
   if (c.newDays !== null && (p.daysAgo === null || p.daysAgo >= c.newDays)) return false;
   for (const f of c.features) if (!p.features.includes(f)) return false;
+  if (c.sources.length && !c.sources.includes(p.source)) return false;
+  if (c.offSuumo && isOnSuumo(p)) return false;
 
   if (c.commuteA?.max != null && (h.a ?? Infinity) > c.commuteA.max) return false;
   if (c.commuteB?.max != null && (h.b ?? Infinity) > c.commuteB.max) return false;
@@ -326,9 +347,9 @@ function commuteFromParam(s: string | null): Commute | null {
 }
 
 /** toParams が使うクエリのキー */
-export const CONDITION_KEYS = ['c1', 'c2', 'ar', 'st', 'rl', 'rh', 'fee', 'ly', 'wk', 'al', 'ah', 'age', 'bt', 'sc', 'two', 'f', 'new', 'so'];
-/** そのうち、複数の値を持つもの（エリア・駅・間取り・建物の種類・構造・こだわり条件） */
-export const LIST_KEYS = ['ar', 'st', 'ly', 'bt', 'sc', 'f'];
+export const CONDITION_KEYS = ['c1', 'c2', 'ar', 'st', 'rl', 'rh', 'fee', 'ly', 'wk', 'al', 'ah', 'age', 'bt', 'sc', 'two', 'f', 'src', 'ns', 'new', 'so'];
+/** そのうち、複数の値を持つもの（エリア・駅・間取り・建物の種類・構造・こだわり条件・掲載元） */
+export const LIST_KEYS = ['ar', 'st', 'ly', 'bt', 'sc', 'f', 'src'];
 
 /** URL のクエリに検索条件が含まれているか（物件 ID や表示の切り替えだけなら false） */
 export function hasConditionParams(q: URLSearchParams): boolean {
@@ -353,6 +374,8 @@ export function toParams(c: Conditions): URLSearchParams {
   if (c.structures.length) q.set('sc', join(c.structures));
   if (!c.twoOnly) q.set('two', '0');
   if (c.features.length) q.set('f', join(c.features));
+  if (c.sources.length) q.set('src', join(c.sources));
+  if (c.offSuumo) q.set('ns', '1');
   if (c.newDays !== null) q.set('new', String(c.newDays));
   if (c.sort !== 'rec') q.set('so', c.sort);
   return q;
@@ -380,6 +403,8 @@ export function fromParams(q: URLSearchParams): Conditions {
     twoOnly: q.get('two') !== '0',
     // 選べるのは、絞り込みに使える条件と準備中の条件（調べる対象から外した条件は落とす）
     features: splitList(q.get('f')).filter((f) => caps.features.has(f) || caps.pending.has(f)),
+    sources: SOURCE_OPTIONS.filter((s) => splitList(q.get('src')).includes(s)),
+    offSuumo: q.get('ns') === '1',
     newDays: num(q.get('new'), NEW_STEPS),
   };
   const so = q.get('so') as SortKey | null;
@@ -480,6 +505,10 @@ export function chips(c: Conditions): Chip[] {
     const label = `${FEATURE_LABEL.get(f) ?? f}${dataset().caps.pending.has(f) ? '（準備中）' : ''}`;
     out.push({ key: `f-${f}`, label, section: 'features', remove: (x) => ({ ...x, features: x.features.filter((v) => v !== f) }) });
   }
+  for (const s of c.sources) {
+    out.push({ key: `src-${s}`, label: SOURCE_LABEL[s], section: 'source', remove: (x) => ({ ...x, sources: x.sources.filter((v) => v !== s) }) });
+  }
+  if (c.offSuumo) out.push({ key: 'ns', label: 'SUUMO に無い部屋', section: 'source', remove: (x) => ({ ...x, offSuumo: false }) });
   if (c.newDays !== null) {
     out.push({ key: 'new', label: c.newDays === 1 ? '本日の新着' : `${c.newDays}日以内の新着`, section: 'new', remove: (x) => ({ ...x, newDays: null }) });
   }

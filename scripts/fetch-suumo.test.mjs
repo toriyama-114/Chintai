@@ -82,3 +82,48 @@ describe('別のサイトの同じ部屋をまとめる', () => {
     expect(byId.get('d1').firstSeen).toBe('2026-12-03');
   });
 });
+
+describe('いま、ほかのサイトにも載っているか（also）', () => {
+  const base = { address: '東京都目黒区架空町2', floor: 5, rent: 176000, layout: '2LDK', area: 55.52 };
+  const suumo = (id, extra = {}) => ({ id, source: 'suumo', firstSeen: null, ...base, ...extra });
+  const direct = (id, source, extra = {}) => ({ id, source, firstSeen: null, ...base, ...extra });
+  const collect = (...rooms) => new Map(rooms.map((p) => [p.id, p]));
+
+  it('まとめた相手のサイトを入れる。どこにも載っていなければ空にする', () => {
+    const byId = collect(suumo('s1'));
+    mergeDirect(byId, [direct('d1', 'droom'), direct('d2', 'droom', { floor: 2 })]);
+    expect(byId.get('d1').also).toEqual(['suumo']);
+    expect(byId.get('d2').also).toEqual([]);
+  });
+
+  it('相手のサイトを取り直した回に見つからなければ、別名は残して also からは外す', () => {
+    // 前回は SUUMO にも載っていたが、今回の SUUMO の一覧には無い
+    const before = direct('d1', 'droom', { aliases: ['s1'], also: ['suumo'] });
+    const byId = collect(suumo('s9', { floor: 9 }));
+    mergeDirect(byId, [direct('d1', 'droom')], { previous: [before] });
+    expect(byId.get('d1')).toMatchObject({ aliases: ['s1'], also: [] });
+  });
+
+  it('相手のサイトを取り直していない回は、前回の also を引き継ぐ', () => {
+    // SUUMO は前回のデータのまま（まとめた部屋はもう一覧に無い）
+    const before = direct('d1', 'droom', { aliases: ['s1'], also: ['suumo'] });
+    const byId = collect(suumo('s9', { floor: 9 }));
+    mergeDirect(byId, [before], { previous: [before], stale: new Set(['suumo', 'droom']) });
+    expect(byId.get('d1')).toMatchObject({ aliases: ['s1'], also: ['suumo'] });
+  });
+
+  it('also を持たない古いデータを引き継ぐ回は、分からないままにする（まとめた分だけは入れる）', () => {
+    const old = [direct('d1', 'droom', { aliases: ['s1'] }), direct('d2', 'droom', { floor: 2, aliases: ['s2'] })];
+    const byId = collect(suumo('s3', { floor: 2 }));
+    mergeDirect(byId, old, { previous: old, stale: new Set(['suumo', 'droom']) });
+    expect(byId.get('d1').also).toBeUndefined();
+    expect(byId.get('d2')).toMatchObject({ aliases: ['s2', 's3'], also: ['suumo'] });
+  });
+
+  it('3 つのサイトに載っている部屋は、残りの 2 つを入れる', () => {
+    const byId = collect(suumo('s1'));
+    mergeDirect(byId, [direct('h1', 'housemate')]);
+    mergeDirect(byId, [direct('d1', 'droom')]);
+    expect(byId.get('d1').also.sort()).toEqual(['housemate', 'suumo']);
+  });
+});

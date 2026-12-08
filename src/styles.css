@@ -1926,6 +1926,10 @@ h4 {
   cursor: pointer;
 }
 
+.switch-row.source-only {
+  margin-top: 14px;
+}
+
 .switch-row small {
   display: block;
   font-size: 12px;

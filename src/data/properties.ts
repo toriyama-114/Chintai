@@ -59,6 +59,8 @@ export interface Property {
   features: string[];
   /** 別のサイトの同じ部屋と 1 件にまとめたときの、まとめられた側の ID。古い ID のお気に入りや共有リンクを引けるようにする */
   aliases?: string[];
+  /** いま同じ部屋が載っている、ほかのサイト（SUUMO 以外の物件に付く。古いデータには無い） */
+  also?: Source[];
   /** 入居できる時期（掲載元に書かれていれば） */
   moveIn?: string | null;
   /** 掲載（実データでは初めて見つけた日）からの日数。分からなければ null */

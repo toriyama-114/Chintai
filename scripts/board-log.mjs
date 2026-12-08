@@ -29,6 +29,7 @@ const SORTS = {
   wide: '面積が広い順',
   newer: '築年数が新しい順',
   near: '駅から近い順',
+  office: '会社まで近い順',
   fresh: '新着順',
   commute: '通勤時間が短い順',
   fair: '通勤時間の差が小さい順',
@@ -71,6 +72,8 @@ export const FEATURES = {
   nokey: '礼金なし',
 };
 
+const SOURCES = { suumo: 'SUUMO', droom: 'D-ROOM', housemate: 'ハウスメイト', eheya: 'いい部屋ネット' };
+
 const commute = (v) => {
   const [station, max] = v.split('~');
   return max ? `${station} ${max}分以内` : station;
@@ -88,6 +91,7 @@ const SINGLE = [
   ['ah', '面積の上限', (v) => `${v}㎡`],
   ['age', '築年数', (v) => (v === '0' ? '新築' : `${v}年以内`)],
   ['two', '二人入居', (v) => (v === '0' ? '指定しない' : '不可を除く'), '1'],
+  ['ns', 'SUUMO に無い部屋', (v) => (v === '1' ? 'だけにする' : '指定しない'), '0'],
   ['new', '新着', (v) => (v === '1' ? '本日' : `${v}日以内`)],
   ['so', '並び順', (v) => SORTS[v] ?? v, 'rec'],
 ];
@@ -100,6 +104,7 @@ const LISTS = [
   ['bt', '建物', (v) => TYPES[v] ?? v],
   ['sc', '構造', (v) => STRUCTS[v] ?? v],
   ['f', 'こだわり', (v) => FEATURES[v] ?? v],
+  ['src', '掲載元', (v) => SOURCES[v] ?? v],
 ];
 
 /** クエリ文字列を、% エンコードを外した決まった形にそろえる（同じ条件なら同じ文字列になる） */

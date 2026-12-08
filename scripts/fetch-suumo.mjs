@@ -211,25 +211,37 @@ const crossKey = (p) => [p.address, p.floor, p.rent, p.layout, p.area].join('|')
  *   前回までに付いた別名（previous）と、外した側がすでに持っていた別名も引き継ぐ。
  * - 今回初めて見つけた部屋なら、「初めて見つけた日」は外した側のものを引き継ぐ
  *   （新着やドラフトに出ている部屋が、まとめたとたんに消えたり出直したりしないように）。
+ * - 「いま、ほかのどのサイトにも載っているか」を also に入れる（アプリの「SUUMO に載っていない部屋だけ」で使う）。
+ *   別名は相手の掲載が消えても残すので、いまも載っているかは別名からは分からない。
+ *   今回取り直していないサイト（stale）の分は相手の一覧が前回のままなので、前回の also を引き継ぐ。
  */
-export function mergeDirect(byId, found, { previous = [], firstSeenById = new Map() } = {}) {
+export function mergeDirect(byId, found, { previous = [], firstSeenById = new Map(), stale = new Set() } = {}) {
   const idByKey = new Map([...byId.values()].map((p) => [crossKey(p), p.id]));
-  const previousAliases = new Map(previous.map((p) => [p.id, p.aliases ?? []]));
+  const previousById = new Map(previous.map((p) => [p.id, p]));
   let merged = 0;
   for (const item of found) {
-    let p = item;
-    const aliases = new Set([...(previousAliases.get(p.id) ?? []), ...(p.aliases ?? [])]);
+    const { also: _also, ...rest } = item;
+    let p = rest;
+    const before = previousById.get(p.id);
+    const aliases = new Set([...(before?.aliases ?? []), ...(p.aliases ?? [])]);
+    const also = new Set((before?.also ?? []).filter((s) => stale.has(s)));
+    // also を持たない古いデータから引き継ぐときは、分からないままにしておく（アプリは別名から推し量る）
+    const unknown = Boolean(before) && before.also === undefined && stale.size > 0;
     const dup = idByKey.get(crossKey(p));
     const gone = dup && dup !== p.id ? byId.get(dup) : null;
     if (gone) {
       aliases.add(dup);
       for (const alias of gone.aliases ?? []) aliases.add(alias);
+      also.add(gone.source ?? 'suumo');
+      for (const s of gone.also ?? []) also.add(s);
       if (!firstSeenById.has(p.id)) p = { ...p, firstSeen: gone.firstSeen ?? null };
       byId.delete(dup);
       merged++;
     }
     aliases.delete(p.id);
-    byId.set(p.id, aliases.size ? { ...p, aliases: [...aliases] } : p);
+    also.delete(p.source);
+    if (aliases.size) p = { ...p, aliases: [...aliases] };
+    byId.set(p.id, unknown && !also.size ? p : { ...p, also: [...also] });
   }
   return merged;
 }
@@ -356,6 +368,8 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
       },
     },
   ];
+  /** 今回取り直していないサイト（一覧が前回のまま）。取得に失敗したサイトも入る */
+  const stale = new Set(sources.filter((x) => !run.includes(x)));
   /** 前回のデータにあった部屋の「初めて見つけた日」（部屋の条件から引く。掲載元が変わっても引き継げるように） */
   const firstSeenByKey = new Map((previous?.properties ?? []).map((p) => [crossKey(p), p.firstSeen ?? null]));
   for (const site of scanOnly ? [] : direct.filter((x) => sources.includes(x.id))) {
@@ -371,10 +385,11 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
           return had ? today : null;
         });
       } catch (err) {
+        stale.add(site.id);
         log(`${site.label} の取得に失敗しました。前回の ${site.label} のデータ（${found.length} 部屋）をそのまま使います: ${err?.message ?? err}`);
       }
     }
-    const merged = mergeDirect(byId, found, { previous: previousOf(site.id), firstSeenById });
+    const merged = mergeDirect(byId, found, { previous: previousOf(site.id), firstSeenById, stale });
     if (merged) log(`ほかのサイトにも載っていた ${merged} 部屋を、${site.label} の掲載にまとめました。`);
   }
 

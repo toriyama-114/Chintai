@@ -3,7 +3,7 @@ import { dataset, fromRaw, setDataset, truncationNote, type FetchScope } from '.
 import type { Property } from '../data/properties';
 import { ALL_STATIONS, LINES, WARDS, canonicalStation, lineByName } from '../data/stations';
 import { travelTimesFrom } from '../data/transit';
-import { DEFAULTS, chips, cleared, fromParams, hasConditionParams, initialCost, search, toParams, type Conditions, structGroup } from './conditions';
+import { DEFAULTS, chips, cleared, fromParams, hasConditionParams, initialCost, isOnSuumo, search, toParams, type Conditions, structGroup } from './conditions';
 
 // テストでは、テスト用の物件データが入っている（src/test-setup.ts）
 const PROPERTIES = dataset().properties;
@@ -392,5 +392,70 @@ describe('建物の構造', () => {
     expect(structGroup('木造')).toBe('wood');
     expect(structGroup('ブロック・その他')).toBe('other');
     expect(structGroup(null)).toBe(null);
+  });
+});
+
+describe('掲載元での絞り込み', () => {
+  const base = dataset().properties[0];
+  const data = fromRaw(
+    {
+      source: 'suumo',
+      updatedAt: '2026-12-08T00:00:00.000Z',
+      areas: [],
+      conditions: { rentMin: null, rentMax: null, inclFee: false, layouts: [], walkMax: null, areaMin: null, areaMax: null, ageMax: null, types: [], features: [] },
+      properties: [
+        { ...base, id: 's000000000001', source: 'suumo', firstSeen: null },
+        // SUUMO にも載っていて、D-ROOM の掲載にまとめた部屋
+        { ...base, id: 'd100', source: 'droom', url: 'https://example.com/d100', aliases: ['s000000000100'], also: ['suumo'], firstSeen: null },
+        // D-ROOM にしか無い部屋（以前は SUUMO にも載っていたので、別名だけ残っている）
+        { ...base, id: 'd200', source: 'droom', url: 'https://example.com/d200', aliases: ['s000000000200'], also: [], firstSeen: null },
+        // いい部屋ネットにしか無い部屋
+        { ...base, id: 'e300000000000001000001', source: 'eheya', url: 'https://example.com/e1', firstSeen: null },
+        // いい部屋ネットから取り込んだあとで、SUUMO にも載った部屋（also の無い古いデータ: 別名から推し量る）
+        { ...base, id: 'e300000000000002000001', source: 'eheya', url: 'https://example.com/e2', aliases: ['s000000000300'], firstSeen: null },
+      ],
+    },
+    Date.parse('2026-12-08T12:00:00.000Z'),
+  );
+  const ids = (c: Partial<Conditions>) =>
+    search({ ...DEFAULTS, twoOnly: false, ...c }, data.properties)
+      .map((h) => h.p.id)
+      .sort();
+
+  it('選んだ掲載元の部屋だけにする（選ばなければすべて）', () => {
+    expect(ids({})).toHaveLength(5);
+    expect(ids({ sources: ['droom'] })).toEqual(['d100', 'd200']);
+    expect(ids({ sources: ['droom', 'eheya'] })).toEqual(['d100', 'd200', 'e300000000000001000001', 'e300000000000002000001']);
+    expect(ids({ sources: ['housemate'] })).toEqual([]);
+  });
+
+  it('SUUMO に載っていない部屋だけにできる（SUUMO の同じ部屋をまとめた物件は外す）', () => {
+    expect(data.properties.map(isOnSuumo)).toEqual([true, true, false, false, true]);
+    expect(ids({ offSuumo: true })).toEqual(['d200', 'e300000000000001000001']);
+    expect(ids({ offSuumo: true, sources: ['droom'] })).toEqual(['d200']);
+    expect(ids({ offSuumo: true, sources: ['suumo'] })).toEqual([]);
+  });
+
+  it('URL に載せて、同じ条件に戻せる', () => {
+    const c: Conditions = { ...DEFAULTS, sources: ['eheya', 'droom'], offSuumo: true };
+    const q = toParams(c);
+    expect(q.get('src')).toBe('eheya.droom');
+    expect(q.get('ns')).toBe('1');
+    expect(hasConditionParams(q)).toBe(true);
+    // 知らない掲載元は落とす。順番は画面の並びにそろえる
+    expect(fromParams(new URLSearchParams('src=eheya.unknown.droom&ns=1'))).toMatchObject({ sources: ['droom', 'eheya'], offSuumo: true });
+    expect(fromParams(new URLSearchParams(''))).toMatchObject({ sources: [], offSuumo: false });
+    expect(toParams(DEFAULTS).has('src')).toBe(false);
+    expect(toParams(DEFAULTS).has('ns')).toBe(false);
+  });
+
+  it('設定中の条件として表示して、1 つずつ外せる', () => {
+    const c: Conditions = { ...DEFAULTS, twoOnly: false, sources: ['droom', 'eheya'], offSuumo: true };
+    const list = chips(c);
+    expect(list.map((x) => x.label)).toEqual(['D-ROOM', 'いい部屋ネット', 'SUUMO に無い部屋']);
+    expect(list.every((x) => x.section === 'source')).toBe(true);
+    expect(list[0].remove(c).sources).toEqual(['eheya']);
+    expect(list[2].remove(c).offSuumo).toBe(false);
+    expect(cleared(c)).toMatchObject({ sources: [], offSuumo: false });
   });
 });

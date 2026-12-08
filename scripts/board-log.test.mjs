@@ -11,6 +11,13 @@ describe('絞り込み条件の変更のログ', () => {
     );
   });
 
+  it('掲載元の絞り込みの変更も書く', () => {
+    expect(describeChange('src=droom', 'src=droom.eheya&ns=1&so=office')).toBe(
+      'SUUMO に無い部屋 指定しない → だけにする ／ 並び順 おすすめ順 → 会社まで近い順 ／ 掲載元 ＋いい部屋ネット',
+    );
+    expect(describeChange('src=droom&ns=1', '')).toBe('SUUMO に無い部屋 だけにする → 指定しない ／ 掲載元 −D-ROOM');
+  });
+
   it('記録済みのものは書き足さず、新しい変更だけを前回との差で書く', () => {
     const t = Date.UTC(2026, 10, 30, 15, 0, 0); // 日本時間 12/1 0:00
     const first = newLogLines('', [{ q: 'wk=15', at: t }]);
