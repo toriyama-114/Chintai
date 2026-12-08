@@ -3479,9 +3479,22 @@ h4 {
 }
 
 .wardmap-table td {
+  padding-left: 12px;
   text-align: right;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wardmap-table thead th {
+  border-top: 0;
+  padding-top: 0;
+  font-size: 11px;
+}
+
+.wardmap-table thead th + th {
+  padding-left: 12px;
+  text-align: right;
   white-space: nowrap;
 }
 

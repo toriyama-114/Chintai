@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CRIME_YEAR, WARD_CRIME, WARD_MAP_SIZE, WARD_SHAPES } from '../data/ward-map';
+import { POPULATION_DATE, WARD_POPULATION } from '../data/ward-population';
 import { chips, search, type Conditions } from '../lib/conditions';
 import { Icon } from './Icon';
 
@@ -36,6 +37,15 @@ const CRIME_ROWS: [key: 'felony' | 'violent' | 'burglary' | 'theft' | 'other', l
 
 const man = (yen: number) => `${(yen / 10000).toFixed(1)}万円`;
 const num = (n: number) => n.toLocaleString('ja-JP');
+/** 危険度の単位: 人口これだけあたりの件数 */
+const PER = 1000;
+/** 危険度（人口 1,000 人あたりの件数）の表記 */
+const rate = (v: number) => `${v.toFixed(1)}件`;
+/** 区の件数を人口 1,000 人あたりにする（人口が分からなければ undefined） */
+function perCapita(ward: string, count: number | undefined): number | undefined {
+  const pop = WARD_POPULATION[ward];
+  return count === undefined || !pop ? undefined : (count / pop) * PER;
+}
 
 /** 塗りの上に置く文字の色（塗りが暗ければ白、明るければ黒に近い色） */
 function inkOn(hex: string): string {
@@ -64,7 +74,7 @@ function classify(values: Map<string, number>) {
   return { level, ranges };
 }
 
-/** 東京 23 区のマップ。区ごとの犯罪件数と平均家賃を、色の濃さで見比べる。 */
+/** 東京 23 区のマップ。区ごとの危険度（人口あたりの犯罪件数）と平均家賃を、色の濃さで見比べる。 */
 export function WardMap({ c, onSearchWard }: Props) {
   const [layer, setLayer] = useState<Layer>('crime');
   const [picked, setPicked] = useState<string | null>(null);
@@ -92,7 +102,7 @@ export function WardMap({ c, onSearchWard }: Props) {
   const values = useMemo(() => {
     const m = new Map<string, number>();
     for (const s of WARD_SHAPES) {
-      const v = layer === 'crime' ? WARD_CRIME[s.name]?.total : rent.get(s.name)?.avg;
+      const v = layer === 'crime' ? perCapita(s.name, WARD_CRIME[s.name]?.total) : rent.get(s.name)?.avg;
       if (v !== undefined) m.set(s.name, v);
     }
     return m;
@@ -103,12 +113,14 @@ export function WardMap({ c, onSearchWard }: Props) {
   const top = ranking[0]?.[1] ?? 0;
 
   const ramp = RAMPS[layer];
-  const fmt = layer === 'crime' ? (v: number) => `${num(v)}件` : man;
+  const fmt = layer === 'crime' ? rate : man;
   const fillOf = (name: string) => (level.has(name) ? ramp[level.get(name)!] : NO_DATA);
   const rankOf = (name: string) => ranking.findIndex(([n]) => n === name) + 1;
 
   const pickedShape = WARD_SHAPES.find((s) => s.name === picked);
   const crime = picked ? WARD_CRIME[picked] : undefined;
+  const pop = picked ? WARD_POPULATION[picked] : undefined;
+  const risk = picked ? perCapita(picked, crime?.total) : undefined;
   const pickedRent = picked ? rent.get(picked) : undefined;
 
   return (
@@ -120,7 +132,7 @@ export function WardMap({ c, onSearchWard }: Props) {
 
       <div className="seg" role="tablist" aria-label="表示する内容">
         <button type="button" role="tab" aria-selected={layer === 'crime'} className={layer === 'crime' ? 'on' : ''} onClick={() => setLayer('crime')}>
-          犯罪件数
+          危険度
         </button>
         <button type="button" role="tab" aria-selected={layer === 'rent'} className={layer === 'rent' ? 'on' : ''} onClick={() => setLayer('rent')}>
           平均家賃
@@ -131,11 +143,11 @@ export function WardMap({ c, onSearchWard }: Props) {
         <div className="wardmap-main">
           <p className="wardmap-sub">
             {layer === 'crime'
-              ? `${CRIME_YEAR}の1年間に、警察が把握した犯罪（刑法犯）の件数です。`
+              ? `${CRIME_YEAR}の1年間に警察が把握した犯罪（刑法犯）の件数を、区の人口で割った危険度です（人口1,000人あたりの件数）。`
               : `いまの条件に合う${num(rentTotal)}件の、賃料の平均です（管理費は含みません）。`}
           </p>
 
-          <svg className="wardmap-svg" viewBox={`0 0 ${WARD_MAP_SIZE.width} ${WARD_MAP_SIZE.height}`} role="group" aria-label={`東京23区の${layer === 'crime' ? '犯罪件数' : '平均家賃'}`}>
+          <svg className="wardmap-svg" viewBox={`0 0 ${WARD_MAP_SIZE.width} ${WARD_MAP_SIZE.height}`} role="group" aria-label={`東京23区の${layer === 'crime' ? '危険度' : '平均家賃'}`}>
             {WARD_SHAPES.map((s) => {
               const v = values.get(s.name);
               return (
@@ -170,12 +182,12 @@ export function WardMap({ c, onSearchWard }: Props) {
           </svg>
 
           <div className="wardmap-legend">
-            <p>{layer === 'crime' ? '色が濃いほど、件数が多い区です（件）' : '色が濃いほど、平均家賃が高い区です（万円）'}</p>
+            <p>{layer === 'crime' ? '色が濃いほど、人口あたりの件数が多い区です（人口1,000人あたりの件数）' : '色が濃いほど、平均家賃が高い区です（万円）'}</p>
             <ol>
               {ranges.map((r, i) => (
                 <li key={i}>
                   <i style={{ background: ramp[i] }} />
-                  <small>{r ? (layer === 'crime' ? `${num(r[0])}〜` : `${(r[0] / 10000).toFixed(1)}〜`) : ''}</small>
+                  <small>{r ? (layer === 'crime' ? `${r[0].toFixed(1)}〜` : `${(r[0] / 10000).toFixed(1)}〜`) : ''}</small>
                 </li>
               ))}
             </ol>
@@ -193,8 +205,8 @@ export function WardMap({ c, onSearchWard }: Props) {
                 <h2>{picked}</h2>
                 <dl className="wardmap-figures">
                   <div className={layer === 'crime' ? 'on' : ''}>
-                    <dt>犯罪件数</dt>
-                    <dd>{crime ? `${num(crime.total)}件` : 'データなし'}</dd>
+                    <dt>危険度（1,000人あたり）</dt>
+                    <dd>{risk !== undefined ? rate(risk) : 'データなし'}</dd>
                   </div>
                   <div className={layer === 'rent' ? 'on' : ''}>
                     <dt>平均家賃</dt>
@@ -203,18 +215,39 @@ export function WardMap({ c, onSearchWard }: Props) {
                 </dl>
                 {values.has(picked) && (
                   <p className="wardmap-rank">
-                    23区のうち、{layer === 'crime' ? '多い' : '高い'}ほうから{rankOf(picked)}番目
+                    23区のうち、{layer === 'crime' ? '危険度の高い' : '高い'}ほうから{rankOf(picked)}番目
                   </p>
                 )}
                 {layer === 'crime' && crime && (
                   <table className="wardmap-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">罪種</th>
+                        <th scope="col">件数</th>
+                        <th scope="col">1,000人あたり</th>
+                      </tr>
+                    </thead>
                     <tbody>
-                      {CRIME_ROWS.map(([key, label]) => (
-                        <tr key={key}>
-                          <th scope="row">{label}</th>
-                          <td>{num(crime[key])}件</td>
-                        </tr>
-                      ))}
+                      <tr>
+                        <th scope="row">犯罪件数（合計）</th>
+                        <td>{num(crime.total)}件</td>
+                        <td>{risk !== undefined ? rate(risk) : '—'}</td>
+                      </tr>
+                      {CRIME_ROWS.map(([key, label]) => {
+                        const r = perCapita(picked, crime[key]);
+                        return (
+                          <tr key={key}>
+                            <th scope="row">{label}</th>
+                            <td>{num(crime[key])}件</td>
+                            <td>{r !== undefined ? `${r.toFixed(2)}件` : '—'}</td>
+                          </tr>
+                        );
+                      })}
+                      <tr>
+                        <th scope="row">区の人口</th>
+                        <td>{pop ? `${num(pop)}人` : 'データなし'}</td>
+                        <td />
+                      </tr>
                     </tbody>
                   </table>
                 )}
@@ -248,7 +281,7 @@ export function WardMap({ c, onSearchWard }: Props) {
         </div>
 
         <section className="wardmap-list">
-          <h2>{layer === 'crime' ? '犯罪件数の多い順' : '平均家賃の高い順'}</h2>
+          <h2>{layer === 'crime' ? '危険度の高い順（1,000人あたり）' : '平均家賃の高い順'}</h2>
           <ol>
             {ranking.map(([name, v], i) => (
               <li key={name}>
@@ -269,7 +302,7 @@ export function WardMap({ c, onSearchWard }: Props) {
       <p className="wardmap-note">
         {layer === 'crime' ? (
           <>
-            出典: 警視庁「区市町村の町丁別、罪種別及び手口別認知件数」{CRIME_YEAR}。件数は区の人口や、繁華街・ターミナル駅があるかどうかで大きく変わります（人口あたりの数字ではありません）。
+            出典: 警視庁「区市町村の町丁別、罪種別及び手口別認知件数」{CRIME_YEAR}、東京都「住民基本台帳による東京都の世帯と人口」{POPULATION_DATE}現在。危険度は、件数を区に住んでいる人の数で割ったものです。千代田区・中央区・港区・渋谷区・新宿区のように、住む人に比べて通勤・買い物で来る人がずっと多い区は、住んでいる人にとっての危険より高めに出ます。
           </>
         ) : (
           <>

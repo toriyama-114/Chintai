@@ -103,7 +103,7 @@ SUUMO の一覧ページには設備が載っていません。そのため何�
 
 「マップ」タブで、東京23区を色の濃さで見比べられます。上の切り替えで表示する内容を選びます。
 
-- **犯罪件数**: 警視庁「区市町村の町丁別、罪種別及び手口別認知件数」の年間の件数（刑法犯）。区を選ぶと、罪種ごとの内訳が出ます。人口あたりの数字ではないので、人口の多い区や繁華街のある区は多くなります。
+- **危険度**: 警視庁「区市町村の町丁別、罪種別及び手口別認知件数」の年間の件数（刑法犯）を、東京都「住民基本台帳による東京都の世帯と人口」の区の人口で割った、人口1,000人あたりの件数です。区を選ぶと、罪種ごとの件数と1,000人あたりの件数、区の人口が出ます。住む人に比べて通勤・買い物で来る人が多い区（千代田区・中央区・港区・渋谷区・新宿区など）は、住んでいる人にとっての危険より高めに出ます。
 - **平均家賃**: 取り込んだ物件のうち、いまの絞り込み条件（エリア・駅の指定は除く）に合う部屋の賃料の平均です。管理費は含みません。
 - 区を選ぶと、その区に絞って部屋を探せます。
 
@@ -112,6 +112,8 @@ SUUMO の一覧ページには設備が載っていません。そのため何�
 ```powershell
 node scripts/build-ward-map.mjs tokyo.geojson R8.csv "令和8年（2026年）"
 ```
+
+作り直したら、[src/data/ward-population.ts](src/data/ward-population.ts) の人口も、同じ年の1月1日現在の数字（東京都「住民基本台帳による東京都の世帯と人口」の第1表）に置き換えます。
 
 ### リモートから見る（暗号化して公開サイトに置く）
 
@@ -243,7 +245,7 @@ npm run build    # dist/ に静的ファイルを出力
 | `src/lib/conditions.ts` | 検索条件・URL 変換・絞り込み・並び替え |
 | `src/App.tsx` | 画面全体と履歴（戻るボタン）の制御 |
 | `src/components/` | 絞り込み、駅選択、物件カード、詳細、共有シート |
-| `src/components/WardMap.tsx` / `src/data/ward-map.ts` | 区ごとのマップ（犯罪件数・平均家賃）と、その元データ（区の境界・警視庁の認知件数） |
+| `src/components/WardMap.tsx` / `src/data/ward-map.ts` / `src/data/ward-population.ts` | 区ごとのマップ（危険度・平均家賃）と、その元データ（区の境界・警視庁の認知件数・区の人口） |
 | `scripts/build-ward-map.mjs` | `src/data/ward-map.ts` を作り直す（犯罪件数の統計が更新されたとき） |
 | `src/components/RoomMap.tsx` / `src/lib/office.ts` | 部屋の詳細の地図（Leaflet＋地理院タイル）。会社までの経路（区間ごとの分数）と、周辺施設を種類ごとのアイコンで出す |
 | `scripts/build-station-coords.mjs` | 経路を描くための駅の位置 `src/data/station-coords.ts` を OpenStreetMap から作り直す（`src/data/stations.ts` に駅を足したとき。`node --experimental-strip-types scripts/build-station-coords.mjs`） |
