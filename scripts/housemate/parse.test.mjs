@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fromRaw } from '../../src/data/dataset.ts';
 import { compactDataset } from '../compact.mjs';
 import { createClient } from '../suumo/client.mjs';
-import { buildHousemateListPath, resolveStations, toHousemateProperty } from './fetch.mjs';
+import { buildHousemateListPath, nearestIsOneOf, resolveStations, toHousemateProperty } from './fetch.mjs';
 import { parseHousemateDetail, parseHousemateLines, parseHousemateList, parseHousemateListAccess, parseHousemateStations } from './parse.mjs';
 
 // 実際のページと同じ構造を持つ、架空の物件だけで作ったテスト用 HTML
@@ -409,5 +409,30 @@ describe('robots.txt の無いサイト', () => {
     const client = createClient({ origin: 'https://site.example', site: 'テスト', delayMs: 0, retryDelayMs: 0 });
     await expect(client.get('/look/result?x=1')).rejects.toThrow('HTTP 503');
     expect(seen.every((url) => url.endsWith('/robots.txt'))).toBe(true);
+  });
+});
+
+describe('最寄り駅での絞り込み', () => {
+  const access = [
+    { line: '東横線', station: '祐天寺', walk: 9 },
+    { line: '東横線', station: '中目黒', walk: 6 },
+    { line: '山手線', station: '渋谷', walk: 4, bus: true },
+  ];
+
+  it('徒歩がいちばん短い駅が、挙げた駅なら残す（バス便は徒歩の駅より後）', () => {
+    expect(nearestIsOneOf(access, ['中目黒'])).toBe(true);
+    expect(nearestIsOneOf(access, ['祐天寺', '三軒茶屋'])).toBe(false);
+    expect(nearestIsOneOf(access, ['渋谷'])).toBe(false);
+    expect(nearestIsOneOf([access[2]], ['渋谷'])).toBe(true);
+  });
+
+  it('同じ分数の駅が 2 つあれば、どちらでもよい。駅名の表記ゆれはそろえる', () => {
+    const tie = [
+      { line: '東横線', station: '祐天寺', walk: 6 },
+      { line: '東横線', station: '中目黒', walk: 6 },
+    ];
+    expect(nearestIsOneOf(tie, ['中目黒'])).toBe(true);
+    expect(nearestIsOneOf([{ line: '総武線', station: '市ケ谷', walk: 3 }], ['市ヶ谷駅'])).toBe(true);
+    expect(nearestIsOneOf([], ['中目黒'])).toBe(false);
   });
 });

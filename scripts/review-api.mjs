@@ -20,7 +20,7 @@ function validTopics(topics) {
 
 const validFacts = (facts) => Array.isArray(facts) && facts.length > 0 && facts.length <= 60
   && facts.every((line) => typeof line === 'string' && line.length > 0 && line.length <= 2000);
-const validId = (id) => typeof id === 'string' && /^[sdh]\d{1,20}$/.test(id);
+const validId = (id) => typeof id === 'string' && /^[sdhe]\d{1,24}$/.test(id);
 
 // Windows では、ちょうど読まれている最中のファイルを置き換えられないことがある（画面が進み具合を読みに来たときなど）。
 // 採点し直しにならないよう、少し待って置き換え直す。
@@ -66,7 +66,7 @@ export function reviewApi({ storageDir = directory, generate = withLocalKey, nea
     try {
       const log = await sentLog(target);
       for (const file of await readdir(storageDir).catch(() => [])) {
-        const id = file.match(/^([sdh]\d{1,20})\.json$/)?.[1];
+        const id = file.match(/^([sdhe]\d{1,24})\.json$/)?.[1];
         const saved = id && await readSaved(id).catch(() => null);
         if (!saved || log.done[id] === saved.savedAt) continue;
         await target.putSaved(saved);

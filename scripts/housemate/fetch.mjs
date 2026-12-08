@@ -1,7 +1,8 @@
 // ハウスメイト（ハウスメイトナビ）の賃貸を取得する。scripts/fetch-suumo.mjs の fetchAll から呼ばれる。
 //
-// - 取得するのは、fetch.config.json の housemateStations に挙げた駅だけ（区の全域は読まない）。
+// - 取得するのは、fetch.config.json の stations に挙げた駅だけ（区の全域は読まない）。
 //   駅名から、その駅を通るすべての路線の「駅コード」を引き、駅ごとの検索結果を読む。
+//   載せるのは、最寄り駅がその駅の部屋だけ（検索結果には、近くの別の駅のほうが近い部屋も混ざる）。
 // - 駅コードの表（東京都の全路線）は public/data/housemate-stations.json に保存して 30 日使い回す。
 // - 検索結果で条件に合う部屋を絞ってから、その部屋の詳細ページ（交通・敷金・礼金・種類・設備・二人入居の可否）を読む。
 //   一度読んだ詳細は public/data/housemate-details.json に保存して使い回すので、2 回目以降は新着分だけになる。
@@ -143,6 +144,17 @@ export function resolveStations(names, table) {
   return { targets: [...targets.values()], unknown };
 }
 
+/**
+ * 最寄り駅（徒歩がいちばん短い駅。バス便は徒歩で行ける駅より後）が、挙げた駅のどれかか。
+ * 駅の検索結果には、その駅が 2 番目・3 番目に近い部屋や、近くの別の駅の部屋も混ざるので、これで絞る。
+ */
+export function nearestIsOneOf(access, names) {
+  const wanted = new Set(names.map(stationKey));
+  const order = (a) => (a.bus ? 1000 : 0) + a.walk;
+  const best = Math.min(...access.map(order));
+  return access.some((a) => order(a) === best && wanted.has(stationKey(a.station)));
+}
+
 /** 「東京都目黒区架空町2」→「目黒区」 */
 const wardOf = (address) => (address.match(/^東京都(.+?[区市町村])/) ?? [])[1] ?? null;
 
@@ -200,12 +212,12 @@ export function toHousemateProperty(room, detail, config, firstSeen) {
 
 /**
  * ハウスメイトの物件を取得して、アプリが読む形の配列で返す。
- * stations は駅名の一覧（fetch.config.json の housemateStations）、areas は取得するエリア（それ以外の市区町村の部屋は載せない）。
+ * stations は駅名の一覧（fetch.config.json の stations）、areas は取得するエリア（それ以外の市区町村の部屋は載せない）。
  * firstSeenOf(id) は、その物件を初めて見つけた日（前回のデータから引き継ぐ）を返す関数。
  */
 export async function fetchHousemate({ config, stations: names = [], areas, firstSeenOf, log, maxPages }) {
   if (!names.length) {
-    log('ハウスメイト: fetch.config.json の housemateStations に駅が無いので、取得しません。');
+    log('ハウスメイト: fetch.config.json の stations に駅が無いので、取得しません。');
     return [];
   }
   const client = createClient({ origin: ORIGIN, site: 'ハウスメイト', delayMs: Math.max(2000, config.delayMs ?? 3000), log });
@@ -248,6 +260,7 @@ export async function fetchHousemate({ config, stations: names = [], areas, firs
   const out = [];
   let fetched = 0;
   let skipped = 0;
+  let far = 0;
   for (const room of rooms.values()) {
     let detail = details[room.id];
     const fresh = detail && detail.rent === room.rent && now - Date.parse(detail.fetchedAt) < DETAIL_MAX_AGE_MS;
@@ -267,12 +280,13 @@ export async function fetchHousemate({ config, stations: names = [], areas, firs
     }
     kept[room.id] = detail;
     const property = toHousemateProperty(room, detail, config, firstSeenOf(room.id));
-    if (property) out.push(property);
+    if (property && !nearestIsOneOf(property.access, names)) far++;
+    else if (property) out.push(property);
   }
 
   // 3. いま掲載されている部屋の分だけ、詳細の保存を残す
   await mkdir(dirname(DETAILS_PATH), { recursive: true });
   await writeFile(DETAILS_PATH, JSON.stringify(kept));
-  log(`ハウスメイト: ${out.length} 部屋（詳細の新規取得 ${fetched} 件、保存済みの再利用 ${rooms.size - fetched - skipped} 件、取得できず除外 ${skipped} 件）。`);
+  log(`ハウスメイト: ${out.length} 部屋（詳細の新規取得 ${fetched} 件、保存済みの再利用 ${rooms.size - fetched - skipped} 件、取得できず除外 ${skipped} 件${far ? `、最寄り駅が別の駅の ${far} 部屋は除外` : ''}）。`);
   return out;
 }
