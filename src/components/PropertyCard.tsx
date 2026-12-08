@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FEATURE_LABEL, type Access, type Property } from '../data/properties';
+import { FEATURE_LABEL, SOURCE_LABEL, type Access, type Property } from '../data/properties';
 import { lineByName } from '../data/stations';
 import { accessLabel, ageLabel, depositLabel, floorLabel, man, yen, type Conditions, type Hit } from '../lib/conditions';
 import { officeMinutes } from '../lib/office';
@@ -126,7 +126,7 @@ export function PropertyCard({ hit, c, href, fav, office = false, onFav, onOpen 
           <ul className="tags">
             {p.twoOk === true && <li className="two">二人入居可</li>}
             {p.twoOk === false && <li className="no">二人入居不可</li>}
-            {p.source === 'droom' && <li className="src">D-ROOM</li>}
+            {p.source !== 'suumo' && <li className="src">{SOURCE_LABEL[p.source]}</li>}
             {cardTags(p, c).map((t) => (
               <li key={t}>{t}</li>
             ))}

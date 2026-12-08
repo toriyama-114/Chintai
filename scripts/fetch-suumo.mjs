@@ -1,4 +1,4 @@
-// 物件サイト（SUUMO・D-ROOM）の賃貸一覧を取得して public/data/properties.json に保存する。
+// 物件サイト（SUUMO・D-ROOM・ハウスメイト）の賃貸一覧を取得して public/data/properties.json に保存する。
 // どのサイトから取るかは fetch.config.json の sources で決める（既定は ["suumo"]）。
 //
 //   npm run fetch                       … fetch.config.json の条件で取得
@@ -25,6 +25,7 @@ import { acquireLock } from './lock.mjs';
 import { BlockedError, NotFoundError, createClient } from './suumo/client.mjs';
 import { AGE_VALUES, AREA_VALUES, BUILDING_CODES, FEATURE_CODES, LAYOUT_CODES, RENT_VALUES, TOKYO_AREAS, WALK_VALUES } from './suumo/codes.mjs';
 import { fetchDroom } from './droom/fetch.mjs';
+import { fetchHousemate } from './housemate/fetch.mjs';
 import { parseDetail, parseList } from './suumo/parse.mjs';
 import { COMPUTED_FEATURES, STRUCT_SCANS, applyScan, applyStructure, carryOver, keptScans, readListPage, roomKey, sameScope, scanFeature } from './suumo/scan.mjs';
 
@@ -202,6 +203,36 @@ export function detailQueue(properties) {
 /** 別のサイトに載っている同じ部屋を見分けるためのキー（所在地・階・賃料・間取り・面積） */
 const crossKey = (p) => [p.address, p.floor, p.rent, p.layout, p.area].join('|');
 
+/**
+ * 管理会社のサイト（D-ROOM・ハウスメイト）の部屋 found を、集めた部屋 byId に足す。→ まとめた部屋の数。
+ * 同じ部屋（crossKey が同じ）がすでにあれば、そちらを外して found のほうを残す。そのとき、
+ * - 外した側の ID を aliases（別名）に入れる（その ID で保存したお気に入りや共有リンクが切れないように）。
+ *   前回までに付いた別名（previous）と、外した側がすでに持っていた別名も引き継ぐ。
+ * - 今回初めて見つけた部屋なら、「初めて見つけた日」は外した側のものを引き継ぐ
+ *   （新着やドラフトに出ている部屋が、まとめたとたんに消えたり出直したりしないように）。
+ */
+export function mergeDirect(byId, found, { previous = [], firstSeenById = new Map() } = {}) {
+  const idByKey = new Map([...byId.values()].map((p) => [crossKey(p), p.id]));
+  const previousAliases = new Map(previous.map((p) => [p.id, p.aliases ?? []]));
+  let merged = 0;
+  for (const item of found) {
+    let p = item;
+    const aliases = new Set([...(previousAliases.get(p.id) ?? []), ...(p.aliases ?? [])]);
+    const dup = idByKey.get(crossKey(p));
+    const gone = dup && dup !== p.id ? byId.get(dup) : null;
+    if (gone) {
+      aliases.add(dup);
+      for (const alias of gone.aliases ?? []) aliases.add(alias);
+      if (!firstSeenById.has(p.id)) p = { ...p, firstSeen: gone.firstSeen ?? null };
+      byId.delete(dup);
+      merged++;
+    }
+    aliases.delete(p.id);
+    byId.set(p.id, aliases.size ? { ...p, aliases: [...aliases] } : p);
+  }
+  return merged;
+}
+
 export async function fetchAll(options = {}) {
   // 取得が同時に 2 つ走らないようにする（毎朝の自動取得と、手動の取得が重なったときなど）
   const release = await acquireLock(LOCK_PATH, { waitMs: LOCK_WAIT_MS, log });
@@ -304,45 +335,36 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     scope.push({ name: area.name, pref: area.pref, pages: Math.min(page, pageLimit), total, truncated: page > pageLimit });
   }
 
-  // ---- D-ROOM ----
-  if (sources.includes('droom') && !scanOnly) {
-    const hadDroom = previousOf('droom').length > 0;
-    let droom = previousOf('droom');
-    if (run.includes('droom')) {
+  // ---- 管理会社のサイト（ハウスメイト・D-ROOM）----
+  // 同じ部屋が SUUMO にも載っていれば、管理会社のサイトのほうを残す。
+  // 消える側の ID は aliases（別名）として持たせ、その ID で保存したお気に入りや共有リンクが切れないようにする。
+  const direct = [
+    {
+      id: 'housemate',
+      label: 'ハウスメイト',
+      fetch: (firstSeenOf) => fetchHousemate({ config, stations: config.housemateStations ?? [], areas, log, maxPages, firstSeenOf }),
+    },
+    { id: 'droom', label: 'D-ROOM', fetch: (firstSeenOf) => fetchDroom({ config, areas, log, maxPages, firstSeenOf }) },
+  ];
+  for (const site of scanOnly ? [] : direct.filter((x) => sources.includes(x.id))) {
+    const had = previousOf(site.id).length > 0;
+    let found = previousOf(site.id);
+    if (run.includes(site.id)) {
       try {
-        droom = await fetchDroom({
-          config,
-          areas,
-          log,
-          maxPages,
-          // はじめて D-ROOM を取り込む回は、全件が「今日見つけた物件」になってしまうので日付を付けない
-          firstSeenOf: (id) => (firstSeenById.has(id) ? firstSeenById.get(id) : hadDroom ? today : null),
-        });
+        // はじめて取り込む回は、全件が「今日見つけた物件」になってしまうので日付を付けない
+        found = await site.fetch((id) => (firstSeenById.has(id) ? firstSeenById.get(id) : had ? today : null));
       } catch (err) {
-        log(`D-ROOM の取得に失敗しました。前回の D-ROOM のデータ（${droom.length} 部屋）をそのまま使います: ${err?.message ?? err}`);
+        log(`${site.label} の取得に失敗しました。前回の ${site.label} のデータ（${found.length} 部屋）をそのまま使います: ${err?.message ?? err}`);
       }
     }
-    // 同じ部屋が SUUMO にも載っていれば、管理会社のサイトである D-ROOM のほうを残す。
-    // 消える SUUMO 側の ID は aliases（別名）として持たせ、その ID で保存したお気に入りや共有リンクが切れないようにする。
-    const suumoByKey = new Map([...byId.values()].map((p) => [crossKey(p), p.id]));
-    const previousAliases = new Map(previousOf('droom').map((p) => [p.id, p.aliases ?? []]));
-    let merged = 0;
-    for (const p of droom) {
-      const aliases = new Set([...(previousAliases.get(p.id) ?? []), ...(p.aliases ?? [])]);
-      const dup = suumoByKey.get(crossKey(p));
-      if (dup) {
-        aliases.add(dup);
-        if (byId.delete(dup)) merged++;
-      }
-      byId.set(p.id, aliases.size ? { ...p, aliases: [...aliases] } : p);
-    }
-    if (merged) log(`SUUMO と D-ROOM の両方に載っていた ${merged} 部屋を 1 件にまとめました。`);
+    const merged = mergeDirect(byId, found, { previous: previousOf(site.id), firstSeenById });
+    if (merged) log(`ほかのサイトにも載っていた ${merged} 部屋を、${site.label} の掲載にまとめました。`);
   }
 
   // ---- 新しく見つかった部屋の設備（SUUMO の詳細ページ）----
   // 設備ごとの調査は「その時点で載っていた部屋」にしか効かないので、あとから載った部屋は 1 件ずつ詳細を読む。
   // 詳細からは、二人入居の可否・構造・向きも分かる。
-  // D-ROOM とまとめた部屋は、上で byId から外れているので読まない（D-ROOM 側に詳細がある）。
+  // 管理会社のサイトとまとめた部屋は、上で byId から外れているので読まない（そちらに詳細がある）。
   if (run.includes('suumo') && !maxPages) {
     const waiting = detailQueue([...byId.values()]);
     const pending = waiting.slice(0, Math.max(0, config.detailsPerRun ?? DETAILS_PER_RUN));
@@ -391,6 +413,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
     counts: {
       suumo: all.filter((p) => (p.source ?? 'suumo') === 'suumo').length,
       droom: all.filter((p) => p.source === 'droom').length,
+      housemate: all.filter((p) => p.source === 'housemate').length,
     },
     conditions,
     areas: scanOnly ? previous.areas : scope,
@@ -436,7 +459,7 @@ async function fetchAllLocked({ maxPages, areas: onlyAreas, publish = true, only
 
   // リモート閲覧用に、暗号化して GitHub に置く（fetch.config.json で "publish": true のとき）
   if (canPublish && !scanOnly) {
-    log(`内訳: SUUMO ${dataset.counts.suumo.toLocaleString('ja-JP')} 部屋 / D-ROOM ${dataset.counts.droom.toLocaleString('ja-JP')} 部屋`);
+    log(`内訳: SUUMO ${dataset.counts.suumo.toLocaleString('ja-JP')} 部屋 / D-ROOM ${dataset.counts.droom.toLocaleString('ja-JP')} 部屋 / ハウスメイト ${dataset.counts.housemate.toLocaleString('ja-JP')} 部屋`);
     await upload();
   }
 

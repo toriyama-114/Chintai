@@ -1,4 +1,4 @@
-// 物件サイト（SUUMO・D-ROOM）へのアクセスをまとめる。
+// 物件サイト（SUUMO・D-ROOM・ハウスメイト）へのアクセスをまとめる。
 // - robots.txt の User-agent: * のルールを読み、禁止されたパスにはアクセスしない
 // - リクエストの間隔を必ず空ける（既定 3 秒）
 // - 拒否（403 / 429）されたら、回避せずにその場でやめる
@@ -76,8 +76,15 @@ export function createClient({ origin = 'https://suumo.jp', site = 'SUUMO', dela
 
   async function get(path) {
     if (!rules) {
-      rules = parseRobots(await raw('/robots.txt'));
-      log(`${site} の robots.txt を確認しました（ルール ${rules.length} 件）`);
+      try {
+        rules = parseRobots(await raw('/robots.txt'));
+        log(`${site} の robots.txt を確認しました（ルール ${rules.length} 件）`);
+      } catch (err) {
+        // robots.txt を置いていないサイト（404）は、禁止されたパスが無いものとして扱う。ほかの失敗は、確認できないのでやめる
+        if (!(err instanceof NotFoundError)) throw err;
+        rules = [];
+        log(`${site} には robots.txt がありません（禁止されたパスなし）`);
+      }
     }
     if (!isAllowed(rules, path)) throw new Error(`robots.txt で禁止されているパスです: ${path}`);
     return raw(path);

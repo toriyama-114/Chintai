@@ -67,7 +67,8 @@ export function findDrafts(properties: Property[], favorites: Property[], skip: 
   const favIds = new Set(favorites.flatMap((f) => [f.id, ...(f.aliases ?? [])]));
   const out: (DraftMatch & { gap: number })[] = [];
   for (const p of properties) {
-    if (p.daysAgo === null || p.daysAgo > DRAFT_DAYS || favIds.has(p.id) || skip.has(p.id)) continue;
+    // 別のサイトの同じ部屋とまとめて ID が変わった部屋は、前の ID（aliases）で見送ってあれば出さない
+    if (p.daysAgo === null || p.daysAgo > DRAFT_DAYS || favIds.has(p.id) || skip.has(p.id) || p.aliases?.some((id) => skip.has(id))) continue;
     let best: (DraftMatch & { gap: number }) | null = null;
     for (const f of favorites) {
       const reasons = similarTo(p, f);

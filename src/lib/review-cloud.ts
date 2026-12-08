@@ -47,7 +47,7 @@ type FetchFn = (
   init?: { method?: string; body?: string; keepalive?: boolean },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
-const ROOM_ID = /^[sd]\d{1,20}$/;
+const ROOM_ID = /^[sdh]\d{1,20}$/;
 
 export async function createReviewCloud(dbUrl: string, keyB64: string, fetchFn: FetchFn = fetch): Promise<ReviewCloud> {
   const { id: boardId, digest, seal, open } = await boardVault(keyB64);

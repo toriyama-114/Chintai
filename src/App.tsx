@@ -8,7 +8,7 @@ import { ShareSheet } from './components/ShareSheet';
 import { WardMap } from './components/WardMap';
 import { Sheet } from './components/Sheet';
 import { dataset, remoteStatus, truncationNote } from './data/dataset';
-import { SOURCE_LABEL } from './data/properties';
+import { SOURCE_LABEL, type Source } from './data/properties';
 import {
   DEFAULTS,
   annotate,
@@ -422,10 +422,12 @@ export default function App() {
   // お気に入りのうち、募集が終わるなどして今のデータに無いもの
   const goneFavs = favs.ids.filter((id) => !data.byId.has(id));
   const cutNote = truncationNote(data.scope);
-  const sourceNames = useMemo(
-    () => [...new Set(data.properties.map((p) => SOURCE_LABEL[p.source]))].filter(Boolean).join('・'),
-    [data],
-  );
+  /** いまのデータに入っている掲載元（決まった順） */
+  const sources = useMemo(() => {
+    const present = new Set(data.properties.map((p) => p.source));
+    return (Object.keys(SOURCE_LABEL) as Source[]).filter((s) => present.has(s));
+  }, [data]);
+  const sourceNames = sources.map((s) => SOURCE_LABEL[s]).join('・');
 
   return (
     <div className="app">
@@ -634,16 +636,14 @@ export default function App() {
                 )}
               </div>
 
-              {sourceNames.includes('・') && list.length > 0 && (
+              {sources.length > 1 && list.length > 0 && (
                 <p className="legend" aria-label="カードの色の意味">
-                  <span>
-                    <i className="suumo" />
-                    SUUMO
-                  </span>
-                  <span>
-                    <i className="droom" />
-                    D-ROOM
-                  </span>
+                  {sources.map((s) => (
+                    <span key={s}>
+                      <i className={s} />
+                      {SOURCE_LABEL[s]}
+                    </span>
+                  ))}
                 </p>
               )}
 

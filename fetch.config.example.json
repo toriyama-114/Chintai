@@ -8,6 +8,10 @@
     "suumo",
     "droom"
   ],
+  "housemateStations": [
+    "中目黒",
+    "三軒茶屋"
+  ],
   "rentMin": null,
   "rentMax": 20,
   "inclFee": false,

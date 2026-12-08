@@ -465,7 +465,7 @@ main {
   box-shadow: 0 4px 16px rgba(60, 50, 30, 0.08);
 }
 
-/* 掲載元ごとにカードを薄く色分けする（SUUMO = 緑、D-ROOM = 青） */
+/* 掲載元ごとにカードを薄く色分けする（SUUMO = 緑、D-ROOM = 青、ハウスメイト = 橙） */
 .card.suumo {
   background: #f0f8f1;
   border-color: #cde5d1;
@@ -474,6 +474,11 @@ main {
 .card.droom {
   background: #eef4fd;
   border-color: #c8d9f4;
+}
+
+.card.housemate {
+  background: #fdf4e8;
+  border-color: #f0d9b4;
 }
 
 .legend {
@@ -506,6 +511,11 @@ main {
 .legend i.droom {
   background: #eef4fd;
   border-color: #9bb9ea;
+}
+
+.legend i.housemate {
+  background: #fdf4e8;
+  border-color: #e3b877;
 }
 
 .card-link {

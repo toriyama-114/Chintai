@@ -153,7 +153,7 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, nearby = fav, 
             {twoOk === null && (
               <span className="tag-plain">{state.status === 'loading' ? '二人入居：確認中…' : '二人入居：要確認'}</span>
             )}
-            {p.source === 'droom' && <span className="tag-source">D-ROOM</span>}
+            {p.source !== 'suumo' && <span className="tag-source">{site}</span>}
             <span className="tag-plain">{TYPE_LABEL[p.type]}</span>
           </div>
           <h3>
