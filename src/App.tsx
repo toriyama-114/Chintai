@@ -6,6 +6,7 @@ import { PropertyCard } from './components/PropertyCard';
 import { PropertyDetail } from './components/PropertyDetail';
 import { ShareSheet } from './components/ShareSheet';
 import { WardMap } from './components/WardMap';
+import { CostSim } from './components/CostSim';
 import { Sheet } from './components/Sheet';
 import { dataset, remoteStatus, truncationNote } from './data/dataset';
 import { SOURCE_LABEL, type Source } from './data/properties';
@@ -38,7 +39,10 @@ import { useNearbyCollector } from './lib/nearby-collect';
 import { useSavedConds } from './lib/saved';
 import { DRAFT_DAYS, draftRoomIds, findDrafts, useDraftSkips } from './lib/drafts';
 
-type View = 'search' | 'fav' | 'draft' | 'map' | 'shared';
+type View = 'search' | 'fav' | 'draft' | 'map' | 'cost' | 'shared';
+
+/** URL の v= に残す画面（さがす以外のタブ） */
+const TAB_VIEWS: View[] = ['fav', 'draft', 'map', 'cost'];
 
 type ShareTarget = { kind: 'search' } | { kind: 'room'; id: string } | { kind: 'list'; ids: string[] };
 
@@ -72,13 +76,13 @@ function parseLocation() {
   const ids = (q.get('ids') ?? '').split('.').filter((id) => byId.has(id));
   const room = q.get('room');
   const v = q.get('v');
-  const view: View = ids.length ? 'shared' : v === 'fav' || v === 'draft' || v === 'map' ? v : 'search';
+  const view: View = ids.length ? 'shared' : TAB_VIEWS.find((t) => t === v) ?? 'search';
   return { cond: fromParams(q), ids, view, room: room && byId.has(room) ? room : null };
 }
 
 function buildUrl(c: Conditions, o: { view: View; ids: string[]; room: string | null }): string {
   const q = toParams(c);
-  if (o.view === 'fav' || o.view === 'draft' || o.view === 'map') q.set('v', o.view);
+  if (TAB_VIEWS.includes(o.view)) q.set('v', o.view);
   if (o.view === 'shared' && o.ids.length) q.set('ids', o.ids.join('.'));
   if (o.room) q.set('room', o.room);
   const s = q.toString();
@@ -279,6 +283,12 @@ export default function App() {
   }, [data, favRooms, draftSkips.ids]);
   const draftById = useMemo(() => new Map(drafts.map((m) => [m.p.id, m])), [drafts]);
 
+  // 費用シミュレータで比べる部屋: お気に入りと内見予定（components/CostSim.tsx）
+  const costRooms = useMemo(
+    () => [...new Set([...favIds, ...visitIds])].flatMap((id) => data.byId.get(id) ?? []),
+    [favIds, visitIds, data],
+  );
+
   const list = useMemo(
     () =>
       view === 'search' ? hits
@@ -386,6 +396,9 @@ export default function App() {
     } else if (view === 'draft') {
       if (drafts.length) open({ t: 'share', kind: 'list', ids: drafts.map((m) => m.p.id) });
       else setToast('ドラフトに入った部屋をまとめて共有できます');
+    } else if (view === 'cost') {
+      if (costRooms.length) open({ t: 'share', kind: 'list', ids: costRooms.map((p) => p.id) });
+      else setToast('お気に入りや内見予定の部屋をまとめて共有できます');
     } else open({ t: 'share', kind: 'list', ids: sharedIds });
   };
 
@@ -481,6 +494,10 @@ export default function App() {
             <button type="button" className={view === 'map' ? 'on' : ''} aria-current={view === 'map'} onClick={() => goView('map')}>
               <Icon name="map" size={22} />
               マップ
+            </button>
+            <button type="button" className={view === 'cost' ? 'on' : ''} aria-current={view === 'cost'} onClick={() => goView('cost')}>
+              <Icon name="yen" size={22} />
+              費用
             </button>
             <button type="button" onClick={shareCurrent}>
               <Icon name="share" size={22} />
@@ -644,7 +661,17 @@ export default function App() {
             />
           )}
 
-          {view !== 'map' && (
+          {view === 'cost' && (
+            <CostSim
+              rooms={costRooms}
+              visitIds={visitIds}
+              wide={isDesktop}
+              onOpen={(id) => open({ t: 'room', id })}
+              onSearch={() => goView('search')}
+            />
+          )}
+
+          {view !== 'map' && view !== 'cost' && (
             <>
               <div className="toolbar">
                 <p className="count" aria-live="polite">
