@@ -53,10 +53,10 @@ function flag(name: string, set = false): boolean {
   }
 }
 
-// お気に入りと内見予定は同じ時刻に読み直すので、ほぼ同時の読み込みは 1 回にまとめる
+// お気に入り・内見予定・内見チェック（lib/checks.ts）は同じ時刻に読み直すので、ほぼ同時の読み込みは 1 回にまとめる
 const SHARE_MS = 2000;
 let lastLoad: { at: number; load: () => Promise<BoardState>; result: Promise<BoardState> } | null = null;
-function loadShared(loadState: () => Promise<BoardState>): Promise<BoardState> {
+export function loadShared(loadState: () => Promise<BoardState>): Promise<BoardState> {
   if (lastLoad && lastLoad.load === loadState && Date.now() - lastLoad.at < SHARE_MS) return lastLoad.result;
   const result = loadState();
   lastLoad = { at: Date.now(), load: loadState, result };

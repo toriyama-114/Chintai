@@ -8,7 +8,7 @@ describe('共有ボード', () => {
     const mine = await createBoard(URL_BASE, KEY_A, db.fetchFn);
     const partner = await createBoard(URL_BASE, KEY_A, db.fetchFn);
 
-    expect(await partner.load()).toEqual({ favs: [], visits: [], cond: null, condAt: null, hist: [], saved: [] });
+    expect(await partner.load()).toEqual({ favs: [], visits: [], cond: null, condAt: null, hist: [], saved: [], checks: {} });
 
     await mine.setFav('s000000000101', true);
     await new Promise((r) => setTimeout(r, 5));
@@ -58,7 +58,7 @@ describe('共有ボード', () => {
     const other = await createBoard(URL_BASE, KEY_B, db.fetchFn);
     await mine.setFav('s1', true);
     await mine.saveCond('rh=18');
-    expect(await other.load()).toEqual({ favs: [], visits: [], cond: null, condAt: null, hist: [], saved: [] });
+    expect(await other.load()).toEqual({ favs: [], visits: [], cond: null, condAt: null, hist: [], saved: [], checks: {} });
     expect(Object.keys(db.root.boards as object)).toHaveLength(1);
   });
 
@@ -85,7 +85,7 @@ describe('共有ボード', () => {
     boards[id].favs.broken = 'not-a-valid-value';
     boards[id].favs.number = 12345;
     boards[id].cond = 'also-broken';
-    expect(await board.load()).toEqual({ favs: ['s1'], visits: [], cond: null, condAt: null, hist: [], saved: [] });
+    expect(await board.load()).toEqual({ favs: ['s1'], visits: [], cond: null, condAt: null, hist: [], saved: [], checks: {} });
   });
 
   it('保存先がエラーを返したら例外にする', async () => {

@@ -11,6 +11,7 @@
 //   /boards/<ボードID>/cond                    = 暗号化した { q, at }（q は URL のクエリ文字列）
 //   /boards/<ボードID>/hist/<履歴ID>           = 暗号化した { q, at }（その時刻に保存された検索条件）
 //   /boards/<ボードID>/saved/<ID>              = 暗号化した { name, q, at }（名前を付けて保存した検索条件。自分で消すまで残る）
+//   /boards/<ボードID>/checks/<物件IDのハッシュ> = 暗号化した { id, name, f }（内見チェック。中身の決まりは lib/checks.ts）
 import { BOARD_DB_URL } from '../board-config';
 import { fromBase64Url } from '../data/remote';
 
@@ -33,6 +34,25 @@ export interface SavedCond {
   at: number;
 }
 
+/**
+ * 内見チェック 1 部屋分。項目ごとに「値と、変えた時刻」を持つ（ふたりが別の項目を同時に変えても、項目ごとに新しいほうを残せる）。
+ * どんな項目があるかは lib/checks.ts が決める。ここでは形だけを確かめる。
+ */
+export interface BoardCheck {
+  /** 物件名の控え */
+  name: string;
+  f: Record<string, [value: unknown, at: number]>;
+}
+
+function asCheck(e: { id?: unknown; name?: unknown; f?: unknown } | null): { id: string; doc: BoardCheck } | null {
+  if (!e || typeof e.id !== 'string' || !e.f || typeof e.f !== 'object') return null;
+  const f: BoardCheck['f'] = {};
+  for (const [field, pair] of Object.entries(e.f as Record<string, unknown>)) {
+    if (Array.isArray(pair) && pair.length === 2 && typeof pair[1] === 'number') f[field] = [pair[0], pair[1]];
+  }
+  return { id: e.id, doc: { name: typeof e.name === 'string' ? e.name : '', f } };
+}
+
 export interface BoardState {
   /** お気に入りの物件 ID（新しく追加した順） */
   favs: string[];
@@ -46,6 +66,8 @@ export interface BoardState {
   hist: HistEntry[];
   /** 名前を付けて保存した検索条件（新しく保存した順） */
   saved: SavedCond[];
+  /** 内見チェック（物件 ID → その部屋のチェック） */
+  checks: Record<string, BoardCheck>;
 }
 
 export interface BoardClient {
@@ -57,6 +79,10 @@ export interface BoardClient {
   removeHist(id: string): Promise<void>;
   putSaved(entry: SavedCond): Promise<void>;
   removeSaved(id: string): Promise<void>;
+  /** その部屋の内見チェックだけを読む（保存の直前に、最新を確かめるため）。無ければ null */
+  getCheck(id: string): Promise<BoardCheck | null>;
+  /** 内見チェックを保存する。null なら消す */
+  putCheck(id: string, doc: BoardCheck | null): Promise<void>;
 }
 
 const HIST_ID = /^[0-9a-z]{20}$/;
@@ -158,6 +184,8 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
     if (!res.ok) throw new Error(`board write failed: ${res.status}`);
   }
 
+  const checkKey = async (id: string) => (await digest(`check:${id}:`)).slice(0, 24);
+
   return {
     async load() {
       const res = await fetchFn(`${base}.json`);
@@ -168,6 +196,7 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
         cond?: unknown;
         hist?: Record<string, unknown>;
         saved?: Record<string, unknown>;
+        checks?: Record<string, unknown>;
       } | null;
       // 物件 ID のリスト（お気に入り・内見予定）。新しく付けた順
       const roomIds = async (list: Record<string, unknown> | undefined) => {
@@ -204,6 +233,11 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
       )
         .filter((e): e is SavedCond => e !== null)
         .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+      const checks: Record<string, BoardCheck> = {};
+      for (const v of Object.values(data?.checks ?? {})) {
+        const entry = asCheck(await open(v));
+        if (entry) checks[entry.id] = entry.doc;
+      }
       return {
         favs,
         visits,
@@ -211,6 +245,7 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
         condAt: hasCond && typeof cond.at === 'number' ? cond.at : null,
         hist,
         saved,
+        checks,
       };
     },
 
@@ -246,6 +281,17 @@ export async function createBoard(dbUrl: string, keyB64: string, fetchFn: FetchF
     async removeSaved(id) {
       if (!HIST_ID.test(id)) throw new Error('bad saved id');
       await put(`/saved/${id}`, null);
+    },
+
+    async getCheck(id) {
+      const res = await fetchFn(`${base}/checks/${await checkKey(id)}.json`);
+      if (!res.ok) throw new Error(`board read failed: ${res.status}`);
+      const entry = asCheck(await open(await res.json()));
+      return entry && entry.id === id ? entry.doc : null;
+    },
+
+    async putCheck(id, doc) {
+      await put(`/checks/${await checkKey(id)}`, doc ? await seal({ id, name: doc.name, f: doc.f }) : null);
     },
   };
 }

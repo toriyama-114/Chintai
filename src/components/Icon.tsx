@@ -39,6 +39,7 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  'list-check': <path d="M10 6h10.5M10 12h10.5M10 18h10.5M3.5 6l1.3 1.3L7.3 4.8M3.5 12l1.3 1.3 2.5-2.5M3.5 18l1.3 1.3 2.5-2.5" />,
   yen: <path d="m6.5 4 5.5 8 5.5-8M12 12v8.5M7.5 12.5h9M7.5 16.3h9" />,
   bookmark: <path d="M6.5 4h11v16.5L12 16.5l-5.5 4z" />,
   map: <path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5zm0 0v13m6-11v13" />,

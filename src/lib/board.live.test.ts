@@ -83,6 +83,10 @@ describe.skipIf(!live)('実際の保存先での確認（テスト用のボー�
     expect(await ok(`/visits/${'a'.repeat(24)}`, 'x'.repeat(100))).toBe(200);
     expect(await ok('/visits/short', 'x')).toBe(401);
     expect(await ok(`/visits/${'a'.repeat(24)}`, 'x'.repeat(400))).toBe(401);
+    // 内見チェック（1 部屋分をまとめて保存するので、お気に入りより大きい）
+    expect(await ok(`/checks/${'a'.repeat(24)}`, 'x'.repeat(19999))).toBe(200);
+    expect(await ok('/checks/short', 'x')).toBe(401);
+    expect(await ok(`/checks/${'a'.repeat(24)}`, 'x'.repeat(20000))).toBe(401);
     expect(await ok(`/saved/${histId(Date.now())}`, 'x'.repeat(100))).toBe(200);
     expect(await ok('/saved/short', 'x')).toBe(401);
     // 形の違う ID・大きすぎる値・文字列以外・決めていない場所は拒否される

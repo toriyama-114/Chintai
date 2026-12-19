@@ -7,6 +7,7 @@ import { PropertyDetail } from './components/PropertyDetail';
 import { ShareSheet } from './components/ShareSheet';
 import { WardMap } from './components/WardMap';
 import { CostSim } from './components/CostSim';
+import { CheckSummary, ChecklistSheet } from './components/ChecklistSheet';
 import { Sheet } from './components/Sheet';
 import { dataset, remoteStatus, truncationNote } from './data/dataset';
 import { SOURCE_LABEL, type Source } from './data/properties';
@@ -35,6 +36,7 @@ import { ReviewBatch } from './components/ReviewBatch';
 import { board, initialBoard } from './lib/board';
 import { createCondSync } from './lib/cond-sync';
 import { useFavorites, useVisits } from './lib/favorites';
+import { checkKey, hasContent, useChecks } from './lib/checks';
 import { useNearbyCollector } from './lib/nearby-collect';
 import { useSavedConds } from './lib/saved';
 import { DRAFT_DAYS, draftRoomIds, findDrafts, useDraftSkips } from './lib/drafts';
@@ -51,6 +53,7 @@ type Overlay =
   | { t: 'loc'; tab: 'area' | 'line' }
   | { t: 'commute'; who: Who }
   | { t: 'room'; id: string }
+  | { t: 'check'; id: string }
   | { t: 'history' }
   | { t: 'saved' }
   | ({ t: 'share' } & ShareTarget);
@@ -172,6 +175,8 @@ export default function App() {
   });
   const favs = useFavorites(setToast, sync?.refresh);
   const visits = useVisits(setToast, sync?.refresh);
+  // 内見チェック（内見した部屋ごとのチェックリスト。lib/checks.ts）
+  const checks = useChecks(setToast, sync?.refresh);
   /** お気に入りの画面で、お気に入りと内見予定のどちらを出すか */
   const [favTab, setFavTab] = useState<'fav' | 'visit'>('fav');
   const saved = useSavedConds(setToast);
@@ -450,6 +455,8 @@ export default function App() {
   // お気に入りのうち、募集が終わるなどして今のデータに無いもの
   const goneFavs = favs.ids.filter((id) => !data.byId.has(id));
   const goneVisits = visits.ids.filter((id) => !data.byId.has(id));
+  // 内見チェックのうち、部屋が今のデータに無いもの（メモを見返せるように、物件名の控えで出す）
+  const goneChecks = Object.entries(checks.docs).filter(([id, doc]) => !data.byId.has(id) && hasContent(doc));
   /** お気に入りの画面でいま出しているリスト（お気に入りか内見予定） */
   const favList = favTab === 'visit' ? { gone: goneVisits, remove: visits.removeMany } : { gone: goneFavs, remove: favs.removeMany };
   const cutNote = truncationNote(data.scope);
@@ -592,6 +599,16 @@ export default function App() {
                     リストから外す
                   </button>
                 </p>
+              )}
+              {favTab === 'visit' && goneChecks.length > 0 && (
+                <div className="gone-checks">
+                  <span>いまのデータに無い部屋の内見チェック</span>
+                  {goneChecks.map(([id, doc]) => (
+                    <button type="button" key={id} onClick={() => open({ t: 'check', id })}>
+                      {doc.name || '名前のない部屋'}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -771,6 +788,17 @@ export default function App() {
                           onOpen={() => open({ t: 'room', id: h.p.id })}
                         />
                       );
+                      if (view === 'fav') {
+                        // 内見予定の部屋と、チェックを入力してある部屋には、内見チェックの進み具合を出す
+                        const doc = checks.docs[checkKey(checks.docs, h.p)];
+                        if (!visitIds.includes(h.p.id) && !hasContent(doc)) return card;
+                        return (
+                          <div className="draft-item" key={h.p.id}>
+                            {card}
+                            <CheckSummary doc={doc} onOpen={() => open({ t: 'check', id: h.p.id })} />
+                          </div>
+                        );
+                      }
                       const match = view === 'draft' ? draftById.get(h.p.id) : undefined;
                       if (!match) return card;
                       return (
@@ -850,6 +878,7 @@ export default function App() {
           case 'room': {
             const p = data.byId.get(o.id);
             if (!p) return null;
+            const checkDoc = checks.docs[checkKey(checks.docs, p)];
             return (
               <PropertyDetail
                 key={`${key}-${p.id}`}
@@ -862,7 +891,34 @@ export default function App() {
                 nearby={favIds.includes(p.id) || draftRoomSet.has(p.id)}
                 onFav={() => toggleFav(p.id)}
                 onVisit={() => toggleVisit(p.id)}
+                check={checkDoc}
+                onCheck={visitIds.includes(p.id) || hasContent(checkDoc) ? () => open({ t: 'check', id: p.id }) : undefined}
                 onShare={() => open({ t: 'share', kind: 'room', id: p.id })}
+                onClose={close}
+              />
+            );
+          }
+          case 'check': {
+            // 物件データにある部屋は、その部屋の ID（まとめられて変わる前の ID で保存してあれば、それ）で引く。
+            // データに無い部屋は、保存してあるチェックの ID をそのまま使う
+            const p = data.byId.get(o.id) ?? null;
+            const id = p ? checkKey(checks.docs, p) : o.id;
+            const doc = checks.docs[id];
+            if (!p && !doc) return null;
+            const name = p ? (p.room ? `${p.name} ${p.room}` : p.name) : (doc?.name ?? '');
+            return (
+              <ChecklistSheet
+                key={`${key}-${id}`}
+                p={p}
+                name={name}
+                doc={doc}
+                shared={checks.shared}
+                onSet={(field, value) => checks.set(id, name, field, value)}
+                onRemove={() => {
+                  checks.remove(id);
+                  setToast('内見チェックを消しました');
+                  close();
+                }}
                 onClose={close}
               />
             );

@@ -16,6 +16,11 @@
             ".validate": "$visit.matches(/^[0-9a-f]{24}$/) && newData.isString() && newData.val().length < 400"
           }
         },
+        "checks": {
+          "$room": {
+            ".validate": "$room.matches(/^[0-9a-f]{24}$/) && newData.isString() && newData.val().length < 20000"
+          }
+        },
         "cond": {
           ".validate": "newData.isString() && newData.val().length < 4000"
         },

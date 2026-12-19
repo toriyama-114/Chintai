@@ -6,6 +6,8 @@ import { OFFICE, officeCommute } from '../lib/office';
 import { Icon } from './Icon';
 import { NearbyPlaces } from './NearbyPlaces';
 import { AccessLine, PlanImage } from './PropertyCard';
+import { CheckSummary } from './ChecklistSheet';
+import type { CheckDoc } from '../lib/checks';
 import { Sheet } from './Sheet';
 import { RoomReview } from './RoomReview';
 
@@ -24,6 +26,10 @@ interface Props {
   nearby?: boolean;
   onFav: () => void;
   onVisit: () => void;
+  /** この部屋の内見チェック（入力してあれば） */
+  check?: CheckDoc;
+  /** 内見チェックを開く。渡したときだけ、内見チェックの欄を出す（内見予定の部屋と、入力してある部屋） */
+  onCheck?: () => void;
   onShare: () => void;
   onClose: () => void;
 }
@@ -45,7 +51,7 @@ function listedLabel(p: Property): string | null {
   return p.daysAgo === 0 ? '本日見つけた物件' : `${p.daysAgo}日前に見つけた物件`;
 }
 
-export function PropertyDetail({ p, listings, onOpenRoom, c, fav, visit, nearby = fav, onFav, onVisit, onShare, onClose }: Props) {
+export function PropertyDetail({ p, listings, onOpenRoom, c, fav, visit, nearby = fav, onFav, onVisit, check, onCheck, onShare, onClose }: Props) {
   const cost = initialCost(p);
   const state = useDetail(p);
   const detail = state.status === 'ready' ? state.detail : null;
@@ -128,6 +134,8 @@ export function PropertyDetail({ p, listings, onOpenRoom, c, fav, visit, nearby 
             <Icon name="right" size={16} />
           </a>
         )}
+
+        {onCheck && <CheckSummary doc={check} onOpen={onCheck} />}
 
         <RoomReview p={p} listings={listings} state={state} c={c} onOpen={onOpenRoom} />
 
